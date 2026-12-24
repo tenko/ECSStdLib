@@ -63,6 +63,7 @@ echo 'export ECSBASE=~/.local/lib/ecs/' >> ~/.bashrc
 cd ..
 
 # Build and install ECSStdLib
+pacman -S dos2unix
 git clone https://github.com/tenko/ECSStdLib.git
 cd ECSStdLib
 # Build native library
@@ -187,4 +188,4 @@ ecsd -r std.lib -r win64api.obf Test.mod # Remove -r win64api.obf on other platf
 
 ## Documentation
 
-Complete API Documentation: [Link](https://tenko.github.io/ECSStdLib/)  
+Complete API Documentation: [Link](https://tenko.github.io/ECSStdLib/)
