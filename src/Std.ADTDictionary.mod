@@ -15,12 +15,12 @@ IMPORT ADTValueVector := ADTVector(Value) IN Std;
 
 TYPE
     WSET = SYSTEM.SET;
-    
+
     DuplicateKeyProc* = PROCEDURE(VAR dst: Key; src-: Key);
     DisposeKeyProc* = PROCEDURE(VAR dst: Key);
     DuplicateValueProc* = PROCEDURE(VAR dst: Value; src-: Value);
     DisposeValueProc* = PROCEDURE(VAR dst: Value);
-    
+
     ValueVector* = ADTValueVector.Vector;
     KeyVector* = ADTKeyVector.Vector;
     Entry = POINTER TO EntryDesc;
@@ -71,7 +71,7 @@ VAR i : LENGTH;
         x := LENGTH(WSET(x) + WSET(SYSTEM.LSH(x, -2)));
         x := LENGTH(WSET(x) + WSET(SYSTEM.LSH(x, -4)));
         x := LENGTH(WSET(x) + WSET(SYSTEM.LSH(x, -8)));
-        x := LENGTH(WSET(x) + WSET(SYSTEM.LSH(x, -8)));
+        x := LENGTH(WSET(x) + WSET(SYSTEM.LSH(x, -16)));
         RETURN x + 1
     END RoundUpPow2;
 BEGIN
@@ -84,7 +84,7 @@ END NewStorage;
 
 (**
 Initialize set storage to given capacity.
-Capacity will be rounded up to nearest exponent of 2 size. 
+Capacity will be rounded up to nearest exponent of 2 size.
 *)
 PROCEDURE (VAR this : Dictionary) Init*(capacity : LENGTH);
 BEGIN
@@ -111,7 +111,7 @@ BEGIN
             this.disposeValue(current.value);
             DISPOSE(current);
         END
-    END; 
+    END;
     DISPOSE(this.storage);
     this.storage := NIL;
     this.size := 0;
@@ -169,7 +169,7 @@ END Resize;
 
 (** Return size of dictionary *)
 PROCEDURE (VAR this- : Dictionary) Size*(): LENGTH;
-VAR 
+VAR
     i, ret : LENGTH;
     entry : Entry;
 BEGIN
@@ -237,7 +237,7 @@ END Set;
 
 (**
 Get value and return TRUE if dictionary has item with given key.
-Note: this potentially return a reference to the value. 
+Note: this potentially return a reference to the value.
 *)
 PROCEDURE (VAR this- : Dictionary) Get*(key- : Key; VAR value : Value): BOOLEAN;
 VAR
@@ -324,13 +324,14 @@ Return FALSE if dictionary is empty.
 Note: this potentially transfere key ownership to caller.
 *)
 PROCEDURE (VAR this : Dictionary) Pop*(VAR key : Key): BOOLEAN;
-VAR 
+VAR
     i : LENGTH;
     entry : Entry;
 BEGIN
     FOR i := 0 TO this.capacity - 1 DO
         entry := this.storage[i];
         IF (entry # NIL) & ~entry.deleted THEN
+            (* on hash collision, delete last in chain *)
             key := entry.key;
             DEC(this.size);
             IF this.size < 0 THEN this.size := 0 END;
@@ -349,13 +350,14 @@ Return FALSE if dictionary is empty.
 Note: this potentially transfere key and value ownership to caller.
 *)
 PROCEDURE (VAR this : Dictionary) PopItem*(VAR key : Key; VAR value : Value): BOOLEAN;
-VAR 
+VAR
     i : LENGTH;
     entry : Entry;
 BEGIN
     FOR i := 0 TO this.capacity - 1 DO
         entry := this.storage[i];
         IF (entry # NIL) & ~entry.deleted THEN
+            (* on hash collision, delete last in chain *)
             key := entry.key;
             value := entry.value;
             DEC(this.size);
@@ -370,10 +372,10 @@ END PopItem;
 
 (**
 Return Vector of keys.
-Note: this potentially return a vector of reference to keys. 
+Note: this potentially return a vector of reference to keys.
 *)
 PROCEDURE (VAR this- : Dictionary) Keys*(): KeyVector;
-VAR 
+VAR
     i : LENGTH;
     entry : Entry;
     ret : KeyVector;
@@ -393,7 +395,7 @@ Return Vector of values.
 Note: this potentially return a vector of reference to the values.
 *)
 PROCEDURE (VAR this- : Dictionary) Values*(): ValueVector;
-VAR 
+VAR
     i : LENGTH;
     entry : Entry;
     ret : ValueVector;
