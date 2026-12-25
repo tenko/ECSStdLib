@@ -16,7 +16,7 @@ VAR
     it : ADTDictionary.Iterator;
     values : ADTDictionary.ValueVector;
     keys : ADTDictionary.KeyVector;
-    value : INTEGER;
+    i, value : INTEGER;
     ret : BOOLEAN;
 
     PROCEDURE Assert(b: BOOLEAN; id: LONGINT) ;
@@ -65,7 +65,7 @@ BEGIN
     dict.Clear();
     Assert(~dict.PopItem(s, value), __LINE__);
     String.Dispose(s);
-    
+
     dict.Set(String.S(key, "test"), 1);
     dict.Set(String.S(key, "a"), 4);
     dict.Set(String.S(key, "c"), -1);
@@ -88,8 +88,12 @@ BEGIN
         Assert((value = 1) OR (value = 4) OR (value = -1), __LINE__);
     END;
 
-    (* Dispose strings *)
     String.Dispose(key);
+    FOR i := 0 TO INTEGER(dict.Size()) - 1 DO
+        IGNORE(dict.Pop(key));
+        String.Dispose(key);
+    END;
+    Assert(~dict.Pop(key), __LINE__);
     dict.Dispose();
 
     Testing.End(test);

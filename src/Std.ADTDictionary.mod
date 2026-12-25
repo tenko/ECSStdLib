@@ -330,24 +330,36 @@ Note: this potentially transfere key ownership to caller.
 *)
 PROCEDURE (VAR this : Dictionary) Pop*(VAR key : Key): BOOLEAN;
 VAR
-    i : LENGTH;
-    entry : Entry;
+    i, j, hash : LENGTH;
+    entry, current : Entry;
 BEGIN
     IF this.storage = NIL THEN RETURN FALSE END;
-    FOR i := 0 TO this.capacity - 1 DO
+    i := 0;
+    LOOP
+        IF i >= this.capacity THEN EXIT END;
         entry := this.storage[i];
-        IF (entry # NIL) & ~entry.deleted THEN
-            (* on hash collision, delete last in chain *)
-            key := entry.key;
-            DEC(this.size);
-            IF this.size < 0 THEN this.size := 0 END;
-            this.disposeValue(entry.value);
-            DISPOSE(entry);
-            this.storage[i] := NIL;
-            RETURN TRUE;
-        END
+        IF (entry # NIL) & ~entry.deleted THEN EXIT END;
+        INC(i);
     END;
-    RETURN FALSE
+    IF entry = NIL THEN RETURN FALSE END;
+    hash := Hash(entry.key);
+    j := i;
+    LOOP
+        (* on hash collision, delete last in chain *)
+        j := LENGTH(WSET(j + 1) * WSET(this.capacity - 1));
+        current := this.storage[j];
+        IF current = NIL THEN EXIT END;
+        IF Hash(current.key) # hash THEN EXIT END;
+        entry := current;
+        i := j;
+    END;
+    key := entry.key;
+    DEC(this.size);
+    IF this.size < 0 THEN this.size := 0 END;
+    this.disposeValue(entry.value);
+    DISPOSE(entry);
+    this.storage[i] := NIL;
+    RETURN TRUE;
 END Pop;
 
 (**
@@ -357,24 +369,36 @@ Note: this potentially transfere key and value ownership to caller.
 *)
 PROCEDURE (VAR this : Dictionary) PopItem*(VAR key : Key; VAR value : Value): BOOLEAN;
 VAR
-    i : LENGTH;
-    entry : Entry;
+    i, j, hash : LENGTH;
+    entry, current : Entry;
 BEGIN
     IF this.storage = NIL THEN RETURN FALSE END;
-    FOR i := 0 TO this.capacity - 1 DO
+    i := 0;
+    LOOP
+        IF i >= this.capacity THEN EXIT END;
         entry := this.storage[i];
-        IF (entry # NIL) & ~entry.deleted THEN
-            (* on hash collision, delete last in chain *)
-            key := entry.key;
-            value := entry.value;
-            DEC(this.size);
-            IF this.size < 0 THEN this.size := 0 END;
-            DISPOSE(entry);
-            this.storage[i] := NIL;
-            RETURN TRUE;
-        END
+        IF (entry # NIL) & ~entry.deleted THEN EXIT END;
+        INC(i);
     END;
-    RETURN FALSE
+    IF entry = NIL THEN RETURN FALSE END;
+    hash := Hash(entry.key);
+    j := i;
+    LOOP
+        (* on hash collision, delete last in chain *)
+        j := LENGTH(WSET(j + 1) * WSET(this.capacity - 1));
+        current := this.storage[j];
+        IF current = NIL THEN EXIT END;
+        IF Hash(current.key) # hash THEN EXIT END;
+        entry := current;
+        i := j;
+    END;
+    key := entry.key;
+    value := entry.value;
+    DEC(this.size);
+    IF this.size < 0 THEN this.size := 0 END;
+    DISPOSE(entry);
+    this.storage[i] := NIL;
+    RETURN TRUE;
 END PopItem;
 
 (**

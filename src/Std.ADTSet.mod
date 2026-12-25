@@ -273,22 +273,35 @@ Note: this potentially transfere key ownership to caller.
 *)
 PROCEDURE (VAR this : Set) Pop*(VAR element : Element): BOOLEAN;
 VAR
-    i : LENGTH;
-    entry : Entry;
+    i, j, hash : LENGTH;
+    entry, current : Entry;
 BEGIN
     IF this.storage = NIL THEN RETURN FALSE END;
-    FOR i := 0 TO this.capacity - 1 DO
+    i := 0;
+    LOOP
+        IF i >= this.capacity THEN EXIT END;
         entry := this.storage[i];
-        IF (entry # NIL) & ~entry.deleted THEN
-            element := entry.element;
-            DEC(this.size);
-            IF this.size < 0 THEN this.size := 0 END;
-            DISPOSE(entry);
-            this.storage[i] := NIL;
-            RETURN TRUE;
-        END
+        IF (entry # NIL) & ~entry.deleted THEN EXIT END;
+        INC(i);
     END;
-    RETURN FALSE
+    IF entry = NIL THEN RETURN FALSE END;
+    hash := Hash(entry.element);
+    j := i;
+    LOOP
+        (* on hash collision, delete last in chain *)
+        j := LENGTH(WSET(j + 1) * WSET(this.capacity - 1));
+        current := this.storage[j];
+        IF current = NIL THEN EXIT END;
+        IF Hash(current.element) # hash THEN EXIT END;
+        entry := current;
+        i := j;
+    END;
+    element := entry.element;
+    DEC(this.size);
+    IF this.size < 0 THEN this.size := 0 END;
+    DISPOSE(entry);
+    this.storage[i] := NIL;
+    RETURN TRUE;
 END Pop;
 
 (**

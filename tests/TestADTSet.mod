@@ -15,7 +15,7 @@ VAR
     set : ADTSet.Set;
     it : ADTSet.Iterator;
     elements : ADTSet.ElementVector;
-    i : INTEGER;
+    i, j : INTEGER;
 
     PROCEDURE Assert(b: BOOLEAN; id: LONGINT) ;
     BEGIN
@@ -31,7 +31,7 @@ BEGIN
     set.Incl(100);
     set.Incl(100);
     set.Incl(9999);
-    
+
     Assert(~set.In(2), __LINE__);
     Assert(set.In(1), __LINE__);
     Assert(set.In(-1), __LINE__);
@@ -65,6 +65,11 @@ BEGIN
     Assert(i = -1, __LINE__);
     Assert(~elements.Pop(i), __LINE__);
     elements.Dispose();
+
+    FOR i := 0 TO INTEGER(set.Size()) - 1 DO
+        IGNORE(set.Pop(j))
+    END;
+    Assert(~set.Pop(j), __LINE__);
     set.Dispose();
 
     Testing.End(test);
