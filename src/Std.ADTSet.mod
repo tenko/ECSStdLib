@@ -53,7 +53,7 @@ VAR i : LENGTH;
         x := LENGTH(WSET(x) + WSET(SYSTEM.LSH(x, -2)));
         x := LENGTH(WSET(x) + WSET(SYSTEM.LSH(x, -4)));
         x := LENGTH(WSET(x) + WSET(SYSTEM.LSH(x, -8)));
-        x := LENGTH(WSET(x) + WSET(SYSTEM.LSH(x, -8)));
+        x := LENGTH(WSET(x) + WSET(SYSTEM.LSH(x, -16)));
         RETURN x + 1
     END RoundUpPow2;
 BEGIN
@@ -66,7 +66,7 @@ END NewStorage;
 
 (**
 Initialize set storage to given capacity.
-Capacity will be rounded up to nearest exponent of 2 size. 
+Capacity will be rounded up to nearest exponent of 2 size.
 *)
 PROCEDURE (VAR this : Set) Init*(capacity : LENGTH);
 BEGIN
@@ -90,7 +90,7 @@ BEGIN
             this.dispose(current.element);
             DISPOSE(current);
         END
-    END; 
+    END;
     DISPOSE(this.storage);
     this.storage := NIL;
     this.size := 0;
@@ -147,10 +147,11 @@ END Resize;
 
 (** Return size of set *)
 PROCEDURE (VAR this- : Set) Size*(): LENGTH;
-VAR 
+VAR
     i, ret : LENGTH;
     entry : Entry;
 BEGIN
+    IF this.storage = NIL THEN RETURN 0 END;
     ret := 0;
     FOR i := 0 TO this.capacity - 1 DO
         entry := this.storage[i];
@@ -165,6 +166,7 @@ VAR
     current : Entry;
     index, hash : LENGTH;
 BEGIN
+    IF this.storage = NIL THEN RETURN FALSE END;
     hash := Hash(element);
     index := LENGTH(WSET(hash) * WSET(this.capacity - 1));
     LOOP
@@ -185,6 +187,7 @@ VAR
     current : Entry;
     index, deleted, hash : LENGTH;
 BEGIN
+    ASSERT(this.storage # NIL);
     (* Expand size if load factor is >= 0.75 *)
     IF this.size >= (this.capacity DIV 2 + this.capacity DIV 4) THEN
         IGNORE(this.Resize(this.capacity * 2))
@@ -217,6 +220,7 @@ VAR
     current, tmp : Entry;
     i, j, k, hash : LENGTH;
 BEGIN
+    ASSERT(this.storage # NIL);
     hash := Hash(element);
     i := LENGTH(WSET(hash) * WSET(this.capacity - 1));
     LOOP
@@ -268,10 +272,11 @@ Remove arbitary element from set. Return FALSE if set is empty.
 Note: this potentially transfere key ownership to caller.
 *)
 PROCEDURE (VAR this : Set) Pop*(VAR element : Element): BOOLEAN;
-VAR 
+VAR
     i : LENGTH;
     entry : Entry;
 BEGIN
+    IF this.storage = NIL THEN RETURN FALSE END;
     FOR i := 0 TO this.capacity - 1 DO
         entry := this.storage[i];
         IF (entry # NIL) & ~entry.deleted THEN
@@ -288,15 +293,16 @@ END Pop;
 
 (**
 Return Vector of elements.
-Note: this potentially return a vector of reference to elements. 
+Note: this potentially return a vector of reference to elements.
 *)
 PROCEDURE (VAR this- : Set) Elements*(): ElementVector;
-VAR 
+VAR
     i : LENGTH;
     entry : Entry;
     ret : ElementVector;
 BEGIN
     ret.Init(this.size);
+    IF this.storage = NIL THEN RETURN ret END;
     FOR i := 0 TO this.capacity - 1 DO
         entry := this.storage[i];
         IF (entry # NIL) & ~entry.deleted THEN
@@ -320,6 +326,7 @@ Note: this potentially set the key a reference.
 PROCEDURE (VAR this : Iterator) Next*(VAR element : Element) : BOOLEAN;
 VAR entry : Entry;
 BEGIN
+    IF this.storage = NIL THEN RETURN FALSE END;
     WHILE this.index < LEN(this.storage^) DO
         entry := this.storage[this.index];
         INC(this.index);

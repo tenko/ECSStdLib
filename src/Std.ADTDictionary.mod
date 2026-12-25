@@ -173,6 +173,7 @@ VAR
     i, ret : LENGTH;
     entry : Entry;
 BEGIN
+    IF this.storage = NIL THEN RETURN 0 END;
     ret := 0;
     FOR i := 0 TO this.capacity - 1 DO
         entry := this.storage[i];
@@ -187,6 +188,7 @@ VAR
     current : Entry;
     index, hash : LENGTH;
 BEGIN
+    IF this.storage = NIL THEN RETURN FALSE END;
     hash := Hash(key);
     index := LENGTH(WSET(hash) * WSET(this.capacity - 1));
     LOOP
@@ -207,6 +209,7 @@ VAR
     current : Entry;
     index, deleted, hash : LENGTH;
 BEGIN
+    ASSERT(this.storage # NIL);
     (* Expand size if load factor is >= 0.75 *)
     IF this.size >= (this.capacity DIV 2 + this.capacity DIV 4) THEN
         IGNORE(this.Resize(this.capacity * 2))
@@ -244,6 +247,7 @@ VAR
     current : Entry;
     index, hash : LENGTH;
 BEGIN
+    IF this.storage = NIL THEN RETURN FALSE END;
     hash := Hash(key);
     index := LENGTH(WSET(hash) * WSET(this.capacity - 1));
     LOOP
@@ -266,6 +270,7 @@ VAR
     current, tmp : Entry;
     i, j, k, hash : LENGTH;
 BEGIN
+    IF this.storage = NIL THEN RETURN FALSE END;
     hash := Hash(key);
     i := LENGTH(WSET(hash) * WSET(this.capacity - 1));
     LOOP
@@ -328,6 +333,7 @@ VAR
     i : LENGTH;
     entry : Entry;
 BEGIN
+    IF this.storage = NIL THEN RETURN FALSE END;
     FOR i := 0 TO this.capacity - 1 DO
         entry := this.storage[i];
         IF (entry # NIL) & ~entry.deleted THEN
@@ -354,6 +360,7 @@ VAR
     i : LENGTH;
     entry : Entry;
 BEGIN
+    IF this.storage = NIL THEN RETURN FALSE END;
     FOR i := 0 TO this.capacity - 1 DO
         entry := this.storage[i];
         IF (entry # NIL) & ~entry.deleted THEN
@@ -381,6 +388,7 @@ VAR
     ret : KeyVector;
 BEGIN
     ret.Init(this.size);
+    IF this.storage = NIL THEN RETURN ret END;
     FOR i := 0 TO this.capacity - 1 DO
         entry := this.storage[i];
         IF (entry # NIL) & ~entry.deleted THEN
@@ -401,6 +409,7 @@ VAR
     ret : ValueVector;
 BEGIN
     ret.Init(this.size);
+    IF this.storage = NIL THEN RETURN ret END;
     FOR i := 0 TO this.capacity - 1 DO
         entry := this.storage[i];
         IF (entry # NIL) & ~entry.deleted THEN
@@ -424,6 +433,7 @@ Note: this potentially set the key to a reference.
 PROCEDURE (VAR this : Iterator) Next*(VAR key : Key) : BOOLEAN;
 VAR entry : Entry;
 BEGIN
+    IF this.storage = NIL THEN RETURN FALSE END;
     WHILE this.index < LEN(this.storage^) DO
         entry := this.storage[this.index];
         INC(this.index);
@@ -444,6 +454,7 @@ Note: this potentially set the key and value to a reference.
 PROCEDURE (VAR this : Iterator) NextItem*(VAR key : Key; VAR value : Value) : BOOLEAN;
 VAR entry : Entry;
 BEGIN
+    IF this.storage = NIL THEN RETURN FALSE END;
     WHILE this.index < LEN(this.storage^) DO
         entry := this.storage[this.index];
         INC(this.index);
