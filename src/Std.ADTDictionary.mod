@@ -118,7 +118,43 @@ BEGIN
     this.capacity := 0
 END Dispose;
 
-(** Resize dictionary storage. Called automatic *)
+PROCEDURE (VAR this : Dictionary) DeleteEntry(index : LENGTH);
+VAR
+    current : Entry;
+    hole, next, home : LENGTH;
+BEGIN
+    this.storage[index].deleted := TRUE;
+    DEC(this.size);
+    hole := index;
+    next := LENGTH(WSET(hole + 1) * WSET(this.capacity - 1));
+    LOOP
+        current := this.storage[next];
+        IF current = NIL THEN EXIT END;
+        IF ~current.deleted THEN
+            home := LENGTH(WSET(Hash(current.key)) * WSET(this.capacity - 1));
+            IF ((next > hole) & ((home <= hole) OR (home > next))) OR
+               ((next < hole) & ((home <= hole) & (home > next))) THEN
+                this.storage[hole] := current;
+                this.storage[next].deleted := TRUE;
+                hole := next;
+            END
+        END;
+        next := LENGTH(WSET(next + 1) * WSET(this.capacity - 1));
+        IF next = index THEN EXIT END;
+    END;
+    this.storage[hole].deleted := TRUE;
+END DeleteEntry;
+
+PROCEDURE (VAR this : Dictionary) DisposeEntry(index : LENGTH);
+VAR entry : Entry;
+BEGIN
+    entry := this.storage[index];
+    this.disposeKey(entry.key);
+    this.disposeValue(entry.value);
+    this.DeleteEntry(index);
+END DisposeEntry;
+
+(* Resize dictionary storage. Called automatic *)
 PROCEDURE (VAR this : Dictionary) Resize(capacity : LENGTH): BOOLEAN;
 VAR
     storage : Storage;
@@ -267,40 +303,20 @@ END Get;
 (* Remove item from dictionary. Return TRUE if item present and was removed *)
 PROCEDURE (VAR this : Dictionary) Remove*(key- : Key): BOOLEAN;
 VAR
-    current, tmp : Entry;
-    i, j, k, hash : LENGTH;
+    current : Entry;
+    i : LENGTH;
 BEGIN
     IF this.storage = NIL THEN RETURN FALSE END;
-    hash := Hash(key);
-    i := LENGTH(WSET(hash) * WSET(this.capacity - 1));
+    i := LENGTH(WSET(Hash(key)) * WSET(this.capacity - 1));
     LOOP
         current := this.storage[i];
-        IF (current = NIL) THEN RETURN FALSE END;
-        IF ~current.deleted THEN
-            IF Equal(current.key, key) THEN EXIT END;
-        END;
+        IF current = NIL THEN RETURN FALSE END;
+        IF ~current.deleted & Equal(current.key, key) THEN EXIT END;
         i := LENGTH(WSET(i + 1) * WSET(this.capacity - 1));
     END;
-    j := i;
-    LOOP
-        (* Possible shift entries back to earlier position if we have a hash collision *)
-        j := LENGTH(WSET(j + 1) * WSET(this.capacity - 1));
-        current := this.storage[j];
-        IF current = NIL THEN EXIT END;
-        hash := Hash(current.key);
-        k := LENGTH(WSET(hash) * WSET(this.capacity - 1));
-        IF ((j > i) & ((k <= i) OR (k > j))) OR ((j < i) & ((k <= i) & (k > j))) THEN
-            tmp := this.storage[i];
-            this.storage[i] := this.storage[j];
-            this.storage[j] := tmp;
-            i := j;
-        END;
-    END;
-    DEC(this.size);
-    IF this.size < 0 THEN this.size := 0 END;
-    this.storage[i].deleted := TRUE;
-    IF this.size <= this.capacity DIV 10 THEN (* Resize if loadfactor is 0.1 or less *)
-        IF ~this.Resize(this.capacity DIV 2) THEN RETURN FALSE END;
+    this.DisposeEntry(i);
+    IF this.size <= this.capacity DIV 10 THEN
+        IGNORE(this.Resize(this.capacity DIV 2));
     END;
     RETURN TRUE;
 END Remove;
@@ -323,82 +339,51 @@ BEGIN
     this.size := 0
 END Clear;
 
-(**
-Remove arbitary item from dictionary and set key.
+(** Remove arbitrary item from dictionary and set key.
 Return FALSE if dictionary is empty.
-Note: this potentially transfere key ownership to caller.
+Note: this potentially transfers key ownership to caller.
 *)
 PROCEDURE (VAR this : Dictionary) Pop*(VAR key : Key): BOOLEAN;
 VAR
-    i, j, hash : LENGTH;
-    entry, current : Entry;
+    i : LENGTH;
+    entry : Entry;
 BEGIN
     IF this.storage = NIL THEN RETURN FALSE END;
-    i := 0;
-    LOOP
-        IF i >= this.capacity THEN EXIT END;
+    FOR i := 0 TO this.capacity - 1 DO
         entry := this.storage[i];
-        IF (entry # NIL) & ~entry.deleted THEN EXIT END;
-        INC(i);
+        IF (entry # NIL) & ~entry.deleted THEN
+            key := entry.key;
+            this.disposeValue(entry.value);
+            this.DeleteEntry(i);
+            RETURN TRUE
+        END
     END;
-    IF entry = NIL THEN RETURN FALSE END;
-    hash := Hash(entry.key);
-    j := i;
-    LOOP
-        (* on hash collision, delete last in chain *)
-        j := LENGTH(WSET(j + 1) * WSET(this.capacity - 1));
-        current := this.storage[j];
-        IF current = NIL THEN EXIT END;
-        IF Hash(current.key) # hash THEN EXIT END;
-        entry := current;
-        i := j;
-    END;
-    key := entry.key;
-    DEC(this.size);
-    IF this.size < 0 THEN this.size := 0 END;
-    this.disposeValue(entry.value);
-    DISPOSE(entry);
-    this.storage[i] := NIL;
-    RETURN TRUE;
+    RETURN FALSE
 END Pop;
 
 (**
-Remove arbitary item from dictionary and set key and value to item.
+Remove arbitrary item from dictionary and set key and value to item.
 Return FALSE if dictionary is empty.
-Note: this potentially transfere key and value ownership to caller.
+Note: this potentially transfers key and value ownership to caller.
 *)
 PROCEDURE (VAR this : Dictionary) PopItem*(VAR key : Key; VAR value : Value): BOOLEAN;
 VAR
-    i, j, hash : LENGTH;
-    entry, current : Entry;
+    i : LENGTH;
+    entry : Entry;
 BEGIN
     IF this.storage = NIL THEN RETURN FALSE END;
-    i := 0;
-    LOOP
-        IF i >= this.capacity THEN EXIT END;
+    FOR i := 0 TO this.capacity - 1 DO
         entry := this.storage[i];
-        IF (entry # NIL) & ~entry.deleted THEN EXIT END;
-        INC(i);
+        IF (entry # NIL) & ~entry.deleted THEN
+            key := entry.key;
+            value := entry.value;
+            this.disposeKey(entry.key);
+            this.disposeValue(entry.value);
+            this.DeleteEntry(i);
+            RETURN TRUE
+        END
     END;
-    IF entry = NIL THEN RETURN FALSE END;
-    hash := Hash(entry.key);
-    j := i;
-    LOOP
-        (* on hash collision, delete last in chain *)
-        j := LENGTH(WSET(j + 1) * WSET(this.capacity - 1));
-        current := this.storage[j];
-        IF current = NIL THEN EXIT END;
-        IF Hash(current.key) # hash THEN EXIT END;
-        entry := current;
-        i := j;
-    END;
-    key := entry.key;
-    value := entry.value;
-    DEC(this.size);
-    IF this.size < 0 THEN this.size := 0 END;
-    DISPOSE(entry);
-    this.storage[i] := NIL;
-    RETURN TRUE;
+    RETURN FALSE
 END PopItem;
 
 (**

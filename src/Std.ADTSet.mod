@@ -97,7 +97,42 @@ BEGIN
     this.capacity := 0
 END Dispose;
 
-(** Resize set storage. Called automatic *)
+PROCEDURE (VAR this : Set) DeleteEntry(index : LENGTH);
+VAR
+    current : Entry;
+    hole, next, home : LENGTH;
+BEGIN
+    this.storage[index].deleted := TRUE;
+    DEC(this.size);
+    hole := index;
+    next := LENGTH(WSET(hole + 1) * WSET(this.capacity - 1));
+    LOOP
+        current := this.storage[next];
+        IF current = NIL THEN EXIT END;
+        IF ~current.deleted THEN
+            home := LENGTH(WSET(Hash(current.element)) * WSET(this.capacity - 1));
+            IF ((next > hole) & ((home <= hole) OR (home > next))) OR
+               ((next < hole) & ((home <= hole) & (home > next))) THEN
+                this.storage[hole] := current;
+                this.storage[next].deleted := TRUE;
+                hole := next;
+            END
+        END;
+        next := LENGTH(WSET(next + 1) * WSET(this.capacity - 1));
+        IF next = index THEN EXIT END;
+    END;
+    this.storage[hole].deleted := TRUE;
+END DeleteEntry;
+
+PROCEDURE (VAR this : Set) DisposeEntry(index : LENGTH);
+VAR entry : Entry;
+BEGIN
+    entry := this.storage[index];
+    this.dispose(entry.element);
+    this.DeleteEntry(index);
+END DisposeEntry;
+
+(** Resize set storage. Called automatically *)
 PROCEDURE (VAR this : Set) Resize(capacity : LENGTH): BOOLEAN;
 VAR
     storage : Storage;
@@ -217,40 +252,20 @@ END Incl;
 (** Remove element from set. *)
 PROCEDURE (VAR this : Set) Excl*(element- : Element);
 VAR
-    current, tmp : Entry;
-    i, j, k, hash : LENGTH;
+    current : Entry;
+    i : LENGTH;
 BEGIN
-    ASSERT(this.storage # NIL);
-    hash := Hash(element);
-    i := LENGTH(WSET(hash) * WSET(this.capacity - 1));
+    IF this.storage = NIL THEN RETURN END;
+    i := LENGTH(WSET(Hash(element)) * WSET(this.capacity - 1));
     LOOP
         current := this.storage[i];
-        IF (current = NIL) THEN RETURN END;
-        IF ~current.deleted THEN
-            IF Equal(current.element, element) THEN EXIT END;
-        END;
+        IF current = NIL THEN RETURN END;
+        IF ~current.deleted & Equal(current.element, element) THEN EXIT END;
         i := LENGTH(WSET(i + 1) * WSET(this.capacity - 1));
     END;
-    j := i;
-    LOOP
-        (* Possible shift entries back to earlier position if we have a hash collision *)
-        j := LENGTH(WSET(j + 1) * WSET(this.capacity - 1));
-        current := this.storage[j];
-        IF current = NIL THEN EXIT END;
-        hash := Hash(current.element);
-        k := LENGTH(WSET(hash) * WSET(this.capacity - 1));
-        IF ((j > i) & ((k <= i) OR (k > j))) OR ((j < i) & ((k <= i) & (k > j))) THEN
-            tmp := this.storage[i];
-            this.storage[i] := this.storage[j];
-            this.storage[j] := tmp;
-            i := j;
-        END;
-    END;
-    DEC(this.size);
-    IF this.size < 0 THEN this.size := 0 END;
-    this.storage[i].deleted := TRUE;
-    IF this.size <= this.capacity DIV 10 THEN (* Resize if loadfactor is 0.1 or less *)
-        IF ~this.Resize(this.capacity DIV 2) THEN RETURN END;
+    this.DisposeEntry(i);
+    IF this.size <= this.capacity DIV 10 THEN
+        IGNORE(this.Resize(this.capacity DIV 2));
     END;
 END Excl;
 
@@ -268,40 +283,24 @@ BEGIN
 END Clear;
 
 (**
-Remove arbitary element from set. Return FALSE if set is empty.
-Note: this potentially transfere key ownership to caller.
+Remove arbitrary element from set and transfer it to the caller.
+Return FALSE if the set is empty.
 *)
 PROCEDURE (VAR this : Set) Pop*(VAR element : Element): BOOLEAN;
 VAR
-    i, j, hash : LENGTH;
-    entry, current : Entry;
+    i : LENGTH;
+    entry : Entry;
 BEGIN
     IF this.storage = NIL THEN RETURN FALSE END;
-    i := 0;
-    LOOP
-        IF i >= this.capacity THEN EXIT END;
+    FOR i := 0 TO this.capacity - 1 DO
         entry := this.storage[i];
-        IF (entry # NIL) & ~entry.deleted THEN EXIT END;
-        INC(i);
+        IF (entry # NIL) & ~entry.deleted THEN
+            element := entry.element;
+            this.DeleteEntry(i);
+            RETURN TRUE
+        END
     END;
-    IF entry = NIL THEN RETURN FALSE END;
-    hash := Hash(entry.element);
-    j := i;
-    LOOP
-        (* on hash collision, delete last in chain *)
-        j := LENGTH(WSET(j + 1) * WSET(this.capacity - 1));
-        current := this.storage[j];
-        IF current = NIL THEN EXIT END;
-        IF Hash(current.element) # hash THEN EXIT END;
-        entry := current;
-        i := j;
-    END;
-    element := entry.element;
-    DEC(this.size);
-    IF this.size < 0 THEN this.size := 0 END;
-    DISPOSE(entry);
-    this.storage[i] := NIL;
-    RETURN TRUE;
+    RETURN FALSE
 END Pop;
 
 (**

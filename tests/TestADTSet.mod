@@ -13,6 +13,7 @@ CONST
 PROCEDURE Run* (VAR test: TEST);
 VAR
     set : ADTSet.Set;
+    collisions : ADTSet.Set;
     it : ADTSet.Iterator;
     elements : ADTSet.ElementVector;
     i, j : INTEGER;
@@ -71,6 +72,41 @@ BEGIN
     END;
     Assert(~set.Pop(j), __LINE__);
     set.Dispose();
+
+    collisions.Init(8);
+    collisions.Incl(1);
+    collisions.Incl(65);
+    collisions.Incl(129);
+    collisions.Incl(193);
+    Assert(collisions.Size() = 4, __LINE__);
+    collisions.Excl(65);
+    Assert(~collisions.In(65), __LINE__);
+    Assert(collisions.In(1), __LINE__);
+    Assert(collisions.In(129), __LINE__);
+    Assert(collisions.In(193), __LINE__);
+    Assert(collisions.Size() = 3, __LINE__);
+
+    collisions.Dispose();
+    collisions.Init(8);
+    collisions.Incl(1);
+    collisions.Incl(65);
+    collisions.Incl(129);
+    collisions.Incl(193);
+    Assert(collisions.Pop(j), __LINE__);
+    Assert(~collisions.In(j), __LINE__);
+    Assert(collisions.Size() = 3, __LINE__);
+    IF j # 1 THEN Assert(collisions.In(1), __LINE__) END;
+    IF j # 65 THEN Assert(collisions.In(65), __LINE__) END;
+    IF j # 129 THEN Assert(collisions.In(129), __LINE__) END;
+    IF j # 193 THEN Assert(collisions.In(193), __LINE__) END;
+    collisions.Incl(257);
+    collisions.Incl(321);
+    Assert(collisions.In(257), __LINE__);
+    Assert(collisions.In(321), __LINE__);
+    collisions.Clear();
+    Assert(collisions.Size() = 0, __LINE__);
+    Assert(~collisions.Pop(j), __LINE__);
+    collisions.Dispose();
 
     Testing.End(test);
 END Run;
