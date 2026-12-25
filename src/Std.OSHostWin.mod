@@ -94,7 +94,7 @@ BEGIN
     END
 END Arg;
 
-(* Open one of the standard streams STDING, STDOUT or STDERR. Return TRUE on success.*)
+(** Open one of the standard streams STDIN, STDOUT or STDERR. Return TRUE on success. *)
 PROCEDURE StdHandle*(VAR handle : HANDLE; type : INTEGER): BOOLEAN;
 BEGIN
     handle := API.GetStdHandle(DWORD(type));
@@ -169,8 +169,8 @@ BEGIN
     RETURN -1;
 END FileRead;
 
-(*
-Write from file into buffer.
+(**
+Write from buffer into file.
 Return number of bytes actually written or -1 on failure.
 *)
 PROCEDURE FileWrite*(handle : HANDLE; buffer : ADDRESS; len : LENGTH): LENGTH;
@@ -430,7 +430,7 @@ PROCEDURE CDName*(VAR name: ARRAY OF CHAR; length: LENGTH);
 BEGIN IGNORE(API.GetCurrentDirectoryA(DWORD(length), SYSTEM.ADR(name)))
 END CDName;
 
-(** Get the current directory *)
+(** Set the current directory *)
 PROCEDURE SetCD*(name-: ARRAY OF CHAR): BOOLEAN;
 VAR s : ARRAY API.MAX_PATH OF CHAR;
 BEGIN

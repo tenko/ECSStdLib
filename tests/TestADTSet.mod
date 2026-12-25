@@ -1,4 +1,5 @@
 MODULE TestADTSet;
+IMPORT SYSTEM;
 IMPORT Testing := O2Testing IN Std;
 
 IMPORT Int := ADTBasicType(INTEGER) IN Std;
@@ -16,7 +17,8 @@ VAR
     collisions : ADTSet.Set;
     it : ADTSet.Iterator;
     elements : ADTSet.ElementVector;
-    i, j : INTEGER;
+    col : ARRAY 4 OF INTEGER;
+    i, j, n : INTEGER;
 
     PROCEDURE Assert(b: BOOLEAN; id: LONGINT) ;
     BEGIN
@@ -26,6 +28,11 @@ BEGIN
     Testing.Begin(test, M);
 
     set.Init(2);
+
+    (* Empty Elements() must not abort *)
+    elements := set.Elements();
+    Assert(elements.Size() = 0, __LINE__);
+    elements.Dispose();
 
     set.Incl(1);
     set.Incl(-1);
@@ -73,40 +80,46 @@ BEGIN
     Assert(~set.Pop(j), __LINE__);
     set.Dispose();
 
+    (* Find 4 elements colliding in bucket 7 (wrap-around cluster) for capacity 8 *)
+    i := 0; n := 0;
+    WHILE i < 4 DO
+        IF LENGTH(SYSTEM.SET(Int.Hash(n)) * SYSTEM.SET(7)) = 7 THEN
+            col[i] := n;
+            INC(i);
+        END;
+        INC(n);
+    END;
+
     collisions.Init(8);
-    collisions.Incl(1);
-    collisions.Incl(65);
-    collisions.Incl(129);
-    collisions.Incl(193);
+    collisions.Incl(col[0]);
+    collisions.Incl(col[1]);
+    collisions.Incl(col[2]);
+    collisions.Incl(col[3]);
     Assert(collisions.Size() = 4, __LINE__);
-    collisions.Excl(65);
-    Assert(~collisions.In(65), __LINE__);
-    Assert(collisions.In(1), __LINE__);
-    Assert(collisions.In(129), __LINE__);
-    Assert(collisions.In(193), __LINE__);
+    collisions.Excl(col[1]);
+    Assert(~collisions.In(col[1]), __LINE__);
+    Assert(collisions.In(col[0]), __LINE__);
+    Assert(collisions.In(col[2]), __LINE__);
+    Assert(collisions.In(col[3]), __LINE__);
     Assert(collisions.Size() = 3, __LINE__);
 
-    collisions.Dispose();
-    collisions.Init(8);
-    collisions.Incl(1);
-    collisions.Incl(65);
-    collisions.Incl(129);
-    collisions.Incl(193);
     Assert(collisions.Pop(j), __LINE__);
     Assert(~collisions.In(j), __LINE__);
-    Assert(collisions.Size() = 3, __LINE__);
-    IF j # 1 THEN Assert(collisions.In(1), __LINE__) END;
-    IF j # 65 THEN Assert(collisions.In(65), __LINE__) END;
-    IF j # 129 THEN Assert(collisions.In(129), __LINE__) END;
-    IF j # 193 THEN Assert(collisions.In(193), __LINE__) END;
-    collisions.Incl(257);
-    collisions.Incl(321);
-    Assert(collisions.In(257), __LINE__);
-    Assert(collisions.In(321), __LINE__);
+    Assert(collisions.Size() = 2, __LINE__);
+    IF j # col[0] THEN Assert(collisions.In(col[0]), __LINE__) END;
+    IF j # col[2] THEN Assert(collisions.In(col[2]), __LINE__) END;
+    IF j # col[3] THEN Assert(collisions.In(col[3]), __LINE__) END;
     collisions.Clear();
     Assert(collisions.Size() = 0, __LINE__);
     Assert(~collisions.Pop(j), __LINE__);
+    collisions.Incl(col[0]);
+    collisions.Incl(col[2]);
+    Assert(collisions.In(col[0]), __LINE__);
+    Assert(collisions.In(col[2]), __LINE__);
+    Assert(~collisions.In(col[3]), __LINE__);
     collisions.Dispose();
+    Assert(collisions.Size() = 0, __LINE__);
+    Assert(~collisions.In(col[0]), __LINE__);
 
     Testing.End(test);
 END Run;

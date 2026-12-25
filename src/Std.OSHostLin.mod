@@ -10,8 +10,10 @@ CONST
     STDOUT* = 1;
     STDERR* = 2;
     OFSRECLEN = 16;
-    OFSTYPE = 18;
-    OFSSTR = 19;
+    OFSSTR = 18;
+    S_IFMT = 0F000H;
+    S_IFDIR = 04000H;
+    S_IFREG = 08000H;
 
 TYPE
     HANDLE* = INTEGER;
@@ -27,20 +29,24 @@ TYPE
     ArgStr = POINTER TO - ARRAY MAX(LENGTH) OF CHAR;
     ADDRESS = SYSTEM.ADDRESS;
     StatRec = RECORD-
-    	st_dev: LENGTH;
-    	st_ino: LENGTH;
-    	st_mode: INTEGER;
-    	st_nlink: LENGTH;
-    	st_uid: INTEGER;
-    	st_gid: INTEGER;
-    	st_rdev: LENGTH;
-    	st_size: LENGTH;
-    	st_blksize: LENGTH;
-    	st_blocks: LENGTH;
-    	st_atime: LENGTH;
-    	st_mtime: LENGTH;
-    	st_ctime: LENGTH;
-    	pad : ARRAY 64 OF SYSTEM.BYTE;
+        st_dev: LENGTH;
+        st_ino: LENGTH;
+        st_nlink: LENGTH;
+        st_mode: UNSIGNED32;
+        st_uid: UNSIGNED32;
+        st_gid: UNSIGNED32;
+        pad0: UNSIGNED32;
+        st_rdev: LENGTH;
+        st_size: LENGTH;
+        st_blksize: LENGTH;
+        st_blocks: LENGTH;
+        st_atime: LENGTH;
+        st_atime_nsec: LENGTH;
+        st_mtime: LENGTH;
+        st_mtime_nsec: LENGTH;
+        st_ctime: LENGTH;
+        st_ctime_nsec: LENGTH;
+        unused: ARRAY 3 OF LENGTH;
     END;
 
 VAR
@@ -61,7 +67,7 @@ PROCEDURE ^ ExecVE ["sys_execve"] (filename: SYSTEM.ADDRESS; argv: SYSTEM.ADDRES
 
 PROCEDURE CheckForError(error : INTEGER);
 BEGIN
-    IF (error < 0) & (errno # 0) THEN
+    IF error < 0 THEN
         errno := ABS(error)
     END;
 END CheckForError;
@@ -126,7 +132,7 @@ BEGIN
     END
 END Arg;
 
-(* Open one of the standard streams STDING, STDOUT or STDERR. Return TRUE on success.*)
+(** Open one of the standard streams STDIN, STDOUT or STDERR. Return TRUE on success. *)
 PROCEDURE StdHandle*(VAR handle : HANDLE; type : INTEGER): BOOLEAN;
 BEGIN
     IF (type # STDIN) &  (type # STDOUT) & (type # STDERR) THEN
@@ -137,7 +143,7 @@ BEGIN
     RETURN TRUE
 END StdHandle;
 
-(* Read single key from console without echo. *)
+(** Read single key from console without echo. *)
 PROCEDURE ConsoleReadKey*(): CHAR;
 CONST
     TCGETS = 00005401H;
@@ -173,7 +179,7 @@ BEGIN
     RETURN ret;
 END ConsoleReadKey;
 
-(* Open new or existing file with mode flags. Return TRUE on success.*)
+(** Open new or existing file with mode flags. Return TRUE on success. *)
 PROCEDURE FileOpen*(VAR handle : HANDLE; filename- : ARRAY OF CHAR; mode : SET): BOOLEAN;
 VAR
     flags, mode_t: INTEGER;
@@ -213,7 +219,7 @@ BEGIN
     RETURN TRUE
 END FileOpen;
 
-(* Close file. Return TRUE if success *)
+(** Close file. Return TRUE if success *)
 PROCEDURE FileClose*(handle : HANDLE): BOOLEAN;
 VAR ret : INTEGER;
 BEGIN
@@ -225,7 +231,7 @@ BEGIN
     RETURN ret >= 0
 END FileClose;
 
-(*
+(**
 Read from file into buffer.
 Return number of bytes actually read or -1 on failure.
 *)
@@ -240,8 +246,8 @@ BEGIN
     RETURN ret
 END FileRead;
 
-(*
-Write from file into buffer.
+(**
+Write from buffer into file.
 Return number of bytes actually written or -1 on failure.
 *)
 PROCEDURE FileWrite*(handle : HANDLE; buffer : ADDRESS; len : LENGTH): LENGTH;
@@ -481,7 +487,7 @@ BEGIN
     IF (dir.handle # INVALID_HANDLE) & (dir.size # -1) THEN
         idx := dir.idx + OFSSTR;
         LOOP
-            IF (idx + i > dir.size) OR (i >= LEN(name) - 1) THEN EXIT END;
+            IF (idx + i >= dir.size) OR (i >= LEN(name) - 1) THEN EXIT END;
             SYSTEM.GET(dir.adr + idx + i, c);
             IF c = 00X THEN EXIT END;
             name[i] := c;
@@ -503,7 +509,7 @@ BEGIN
         IF ret # 0 THEN
             RETURN FALSE
         END;
-        RETURN stat.st_mode = 2;
+        RETURN UNSIGNED32(SET32(stat.st_mode) * SET32(S_IFMT)) = S_IFDIR;
     END;
     RETURN FALSE;
 END DirIsDir;
@@ -520,7 +526,7 @@ BEGIN
         IF ret # 0 THEN
             RETURN FALSE
         END;
-        RETURN stat.st_mode = 1;
+        RETURN UNSIGNED32(SET32(stat.st_mode) * SET32(S_IFMT)) = S_IFREG;
     END;
     RETURN FALSE;
 END DirIsFile;
@@ -583,7 +589,7 @@ BEGIN
     IF ret < 0 THEN CheckForError(INTEGER(ret)) END;
 END CDName;
 
-(** Get the current directory *)
+(** Set the current directory *)
 PROCEDURE SetCD*(name-: ARRAY OF CHAR): BOOLEAN;
 VAR ret : INTEGER;
 BEGIN
@@ -762,7 +768,7 @@ PROCEDURE Exit*(code : INTEGER);
 BEGIN API.Exit(code)
 END Exit;
 
-(* Get last error code or OK on no error. *)
+(** Get last error code or OK on no error. *)
 PROCEDURE GetLastError*(VAR error: INTEGER);
 CONST
     EPERM       = 1;

@@ -27,7 +27,6 @@ TYPE
     EntryDesc = RECORD-
         key : Key;
         value : Value;
-        deleted : BOOLEAN;
     END;
     Storage = POINTER TO ARRAY OF Entry;
     Dictionary* = RECORD-
@@ -62,6 +61,7 @@ PROCEDURE DefaultDisposeValue* (VAR dst: Value);
 BEGIN END DefaultDisposeValue;
 
 PROCEDURE NewStorage(VAR storage: Storage; VAR capacity : LENGTH);
+CONST SHIFT32 = SEL(SIZE(LENGTH) = 8, -32, 0);
 VAR i : LENGTH;
     (* http://graphics.stanford.edu/~seander/bithacks.html#RoundUpPowerOf2Float *)
     PROCEDURE RoundUpPow2(x : LENGTH): LENGTH;
@@ -72,6 +72,7 @@ VAR i : LENGTH;
         x := LENGTH(WSET(x) + WSET(SYSTEM.LSH(x, -4)));
         x := LENGTH(WSET(x) + WSET(SYSTEM.LSH(x, -8)));
         x := LENGTH(WSET(x) + WSET(SYSTEM.LSH(x, -16)));
+        x := LENGTH(WSET(x) + WSET(SYSTEM.LSH(x, SHIFT32)));
         RETURN x + 1
     END RoundUpPow2;
 BEGIN
@@ -83,8 +84,8 @@ BEGIN
 END NewStorage;
 
 (**
-Initialize set storage to given capacity.
-Capacity will be rounded up to nearest exponent of 2 size.
+Initialize dictionary storage to given capacity.
+Capacity will be rounded up to the next power of 2 (minimum 2).
 *)
 PROCEDURE (VAR this : Dictionary) Init*(capacity : LENGTH);
 BEGIN
@@ -120,29 +121,27 @@ END Dispose;
 
 PROCEDURE (VAR this : Dictionary) DeleteEntry(index : LENGTH);
 VAR
-    current : Entry;
+    removed, current : Entry;
     hole, next, home : LENGTH;
 BEGIN
-    this.storage[index].deleted := TRUE;
+    removed := this.storage[index];
     DEC(this.size);
     hole := index;
     next := LENGTH(WSET(hole + 1) * WSET(this.capacity - 1));
     LOOP
         current := this.storage[next];
         IF current = NIL THEN EXIT END;
-        IF ~current.deleted THEN
-            home := LENGTH(WSET(Hash(current.key)) * WSET(this.capacity - 1));
-            IF ((next > hole) & ((home <= hole) OR (home > next))) OR
-               ((next < hole) & ((home <= hole) & (home > next))) THEN
-                this.storage[hole] := current;
-                this.storage[next].deleted := TRUE;
-                hole := next;
-            END
+        home := LENGTH(WSET(Hash(current.key)) * WSET(this.capacity - 1));
+        IF ((next > hole) & ((home <= hole) OR (home > next))) OR
+           ((next < hole) & ((home <= hole) & (home > next))) THEN
+            this.storage[hole] := current;
+            hole := next;
         END;
         next := LENGTH(WSET(next + 1) * WSET(this.capacity - 1));
         IF next = index THEN EXIT END;
     END;
-    this.storage[hole].deleted := TRUE;
+    this.storage[hole] := NIL;
+    DISPOSE(removed);
 END DeleteEntry;
 
 PROCEDURE (VAR this : Dictionary) DisposeEntry(index : LENGTH);
@@ -190,13 +189,7 @@ BEGIN
     FOR i := 0 TO len - 1 DO
         current := storage[i];
         IF current # NIL THEN
-            IF ~current.deleted THEN
-                Add(current);
-            ELSE
-                this.disposeKey(current.key);
-                this.disposeValue(current.value);
-                DISPOSE(current)
-            END
+            Add(current);
         END
     END;
     DISPOSE(storage);
@@ -205,70 +198,58 @@ END Resize;
 
 (** Return size of dictionary *)
 PROCEDURE (VAR this- : Dictionary) Size*(): LENGTH;
-VAR
-    i, ret : LENGTH;
-    entry : Entry;
 BEGIN
     IF this.storage = NIL THEN RETURN 0 END;
-    ret := 0;
-    FOR i := 0 TO this.capacity - 1 DO
-        entry := this.storage[i];
-        IF (entry # NIL) & ~entry.deleted THEN INC(ret) END
-    END;
-    RETURN ret
+    RETURN this.size
 END Size;
 
 (** Return TRUE if dictionary has item with given key *)
 PROCEDURE (VAR this- : Dictionary) HasKey*(key- : Key): BOOLEAN;
 VAR
     current : Entry;
-    index, hash : LENGTH;
+    index, start, hash : LENGTH;
 BEGIN
     IF this.storage = NIL THEN RETURN FALSE END;
     hash := Hash(key);
     index := LENGTH(WSET(hash) * WSET(this.capacity - 1));
+    start := index;
     LOOP
         current := this.storage[index];
-        IF current = NIL THEN EXIT
-        ELSIF ~current.deleted THEN
-            IF Equal(current.key, key) THEN RETURN TRUE END;
-        END;
+        IF current = NIL THEN EXIT END;
+        IF Equal(current.key, key) THEN RETURN TRUE END;
         index := LENGTH(WSET(index + 1) * WSET(this.capacity - 1));
+        IF index = start THEN EXIT END;
     END;
     RETURN FALSE;
 END HasKey;
 
 (** Set or update item with given key to value *)
 PROCEDURE (VAR this : Dictionary) Set* (key- : Key; value- : Value);
-CONST SENTINEL = MIN(LENGTH);
 VAR
     current : Entry;
-    index, deleted, hash : LENGTH;
+    index, start, hash : LENGTH;
 BEGIN
     ASSERT(this.storage # NIL);
     (* Expand size if load factor is >= 0.75 *)
     IF this.size >= (this.capacity DIV 2 + this.capacity DIV 4) THEN
         IGNORE(this.Resize(this.capacity * 2))
     END;
-    deleted := SENTINEL;
     hash := Hash(key);
     index := LENGTH(WSET(hash) * WSET(this.capacity - 1));
+    start := index;
     LOOP
         current := this.storage[index];
         IF current = NIL THEN EXIT
-        ELSIF current.deleted & (deleted = SENTINEL) THEN
-            deleted := index
         ELSIF Equal(current.key, key) THEN
             this.duplicateValue(current.value, value);
             RETURN
         END;
         index := LENGTH(WSET(index + 1) * WSET(this.capacity - 1));
+        IF index = start THEN RETURN END;
     END;
-    IF deleted = SENTINEL THEN NEW(this.storage[index])
-    ELSE index := deleted END;
+    NEW(this.storage[index]);
     current := this.storage[index];
     IF current = NIL THEN RETURN END;
-    current.deleted := FALSE;
     this.duplicateKey(current.key, key);
     this.duplicateValue(current.value, value);
     INC(this.size)
@@ -281,41 +262,43 @@ Note: this potentially return a reference to the value.
 PROCEDURE (VAR this- : Dictionary) Get*(key- : Key; VAR value : Value): BOOLEAN;
 VAR
     current : Entry;
-    index, hash : LENGTH;
+    index, start, hash : LENGTH;
 BEGIN
     IF this.storage = NIL THEN RETURN FALSE END;
     hash := Hash(key);
     index := LENGTH(WSET(hash) * WSET(this.capacity - 1));
+    start := index;
     LOOP
         current := this.storage[index];
-        IF current = NIL THEN EXIT
-        ELSIF ~current.deleted THEN
-            IF Equal(current.key, key) THEN
-                value := current.value;
-                RETURN TRUE
-            END;
+        IF current = NIL THEN EXIT END;
+        IF Equal(current.key, key) THEN
+            value := current.value;
+            RETURN TRUE
         END;
         index := LENGTH(WSET(index + 1) * WSET(this.capacity - 1));
+        IF index = start THEN EXIT END;
     END;
     RETURN FALSE;
 END Get;
 
-(* Remove item from dictionary. Return TRUE if item present and was removed *)
+(** Remove item from dictionary. Return TRUE if item present and was removed *)
 PROCEDURE (VAR this : Dictionary) Remove*(key- : Key): BOOLEAN;
 VAR
     current : Entry;
-    i : LENGTH;
+    i, start : LENGTH;
 BEGIN
     IF this.storage = NIL THEN RETURN FALSE END;
     i := LENGTH(WSET(Hash(key)) * WSET(this.capacity - 1));
+    start := i;
     LOOP
         current := this.storage[i];
         IF current = NIL THEN RETURN FALSE END;
-        IF ~current.deleted & Equal(current.key, key) THEN EXIT END;
+        IF Equal(current.key, key) THEN EXIT END;
         i := LENGTH(WSET(i + 1) * WSET(this.capacity - 1));
+        IF i = start THEN RETURN FALSE END;
     END;
     this.DisposeEntry(i);
-    IF this.size <= this.capacity DIV 10 THEN
+    IF (this.capacity > 2) & (this.size <= this.capacity DIV 10) THEN
         IGNORE(this.Resize(this.capacity DIV 2));
     END;
     RETURN TRUE;
@@ -326,20 +309,27 @@ PROCEDURE (VAR this : Dictionary) Discard*(key- : Key);
 BEGIN IGNORE(this.Remove(key))
 END Discard;
 
-(** Clears all items without deallocation *)
+(** Remove all items from dictionary while keeping storage allocated *)
 PROCEDURE (VAR this : Dictionary) Clear*();
-VAR i : LENGTH;
+VAR
+    current : Entry;
+    i : LENGTH;
 BEGIN
     IF this.storage = NIL THEN RETURN END;
     FOR i := 0 TO this.capacity - 1 DO
-        IF this.storage[i] # NIL THEN
-            this.storage[i].deleted := TRUE
+        current := this.storage[i];
+        IF current # NIL THEN
+            this.disposeKey(current.key);
+            this.disposeValue(current.value);
+            DISPOSE(current);
+            this.storage[i] := NIL
         END
     END;
     this.size := 0
 END Clear;
 
-(** Remove arbitrary item from dictionary and set key.
+(**
+Remove arbitrary item from dictionary and set key.
 Return FALSE if dictionary is empty.
 Note: this potentially transfers key ownership to caller.
 *)
@@ -351,7 +341,7 @@ BEGIN
     IF this.storage = NIL THEN RETURN FALSE END;
     FOR i := 0 TO this.capacity - 1 DO
         entry := this.storage[i];
-        IF (entry # NIL) & ~entry.deleted THEN
+        IF entry # NIL THEN
             key := entry.key;
             this.disposeValue(entry.value);
             this.DeleteEntry(i);
@@ -374,11 +364,9 @@ BEGIN
     IF this.storage = NIL THEN RETURN FALSE END;
     FOR i := 0 TO this.capacity - 1 DO
         entry := this.storage[i];
-        IF (entry # NIL) & ~entry.deleted THEN
+        IF entry # NIL THEN
             key := entry.key;
             value := entry.value;
-            this.disposeKey(entry.key);
-            this.disposeValue(entry.value);
             this.DeleteEntry(i);
             RETURN TRUE
         END
@@ -396,11 +384,12 @@ VAR
     entry : Entry;
     ret : KeyVector;
 BEGIN
-    ret.Init(this.size);
+    IF this.size > 0 THEN ret.Init(this.size)
+    ELSE ret.Init(1) END;
     IF this.storage = NIL THEN RETURN ret END;
     FOR i := 0 TO this.capacity - 1 DO
         entry := this.storage[i];
-        IF (entry # NIL) & ~entry.deleted THEN
+        IF entry # NIL THEN
             ret.Append(entry.key)
         END
     END;
@@ -417,11 +406,12 @@ VAR
     entry : Entry;
     ret : ValueVector;
 BEGIN
-    ret.Init(this.size);
+    IF this.size > 0 THEN ret.Init(this.size)
+    ELSE ret.Init(1) END;
     IF this.storage = NIL THEN RETURN ret END;
     FOR i := 0 TO this.capacity - 1 DO
         entry := this.storage[i];
-        IF (entry # NIL) & ~entry.deleted THEN
+        IF entry # NIL THEN
             ret.Append(entry.value)
         END
     END;
@@ -447,10 +437,8 @@ BEGIN
         entry := this.storage[this.index];
         INC(this.index);
         IF entry # NIL THEN
-            IF ~entry.deleted THEN
-                key := entry.key;
-                RETURN TRUE
-            END
+            key := entry.key;
+            RETURN TRUE
         END
     END;
     RETURN FALSE
@@ -468,17 +456,15 @@ BEGIN
         entry := this.storage[this.index];
         INC(this.index);
         IF entry # NIL THEN
-            IF ~entry.deleted THEN
-                key := entry.key;
-                value := entry.value;
-                RETURN TRUE
-            END
+            key := entry.key;
+            value := entry.value;
+            RETURN TRUE
         END
     END;
     RETURN FALSE
 END NextItem;
 
-(** Reset iterator to start of set. *)
+(** Reset iterator to start of dictionary. *)
 PROCEDURE (VAR this : Iterator) Reset*();
 BEGIN this.index := 0 END Reset;
 

@@ -209,17 +209,30 @@ def parse(st):
 
                             if current.type != Type.OPERATOR or current.value != '=':
                                 break
-                            isRecord = False
+                            recordDepth = 0
+                            parenDepth = 0
+                            commentDepth = 0
                             current = next(iter)
                             while True:
-                                if current.type == Type.KEYWORD:
-                                    if current.value == 'RECORD':
-                                        isRecord = True
-                                    elif current.value == 'END' and isRecord:
-                                        current = next(iter)
+                                if current.type == Type.CSTART:
+                                    commentDepth += 1
+                                elif current.type == Type.CEND and commentDepth > 0:
+                                    commentDepth -= 1
+                                elif commentDepth == 0:
+                                    if current.type == Type.LPAR:
+                                        parenDepth += 1
+                                    elif current.type == Type.RPAR and parenDepth > 0:
+                                        parenDepth -= 1
+                                    elif current.type == Type.KEYWORD:
+                                        if current.value == 'RECORD':
+                                            recordDepth += 1
+                                        elif current.value == 'END' and recordDepth > 0:
+                                            recordDepth -= 1
+                                            if recordDepth == 0:
+                                                current = next(iter)
+                                                break
+                                    elif current.type == Type.SEMI and recordDepth == 0 and parenDepth == 0:
                                         break
-                                elif current.type == Type.SEMI and not isRecord:
-                                    break
                                 current = next(iter)
                             
                             if export:
@@ -387,7 +400,21 @@ def main():
         print(file = fh)
     
     def comment(span):
-        print(st[span.start:span.end].strip().lstrip('(*').rstrip('*)'), file = fh)
+        text = st[span.start:span.end].strip()
+        if text.startswith('(**'):
+            text = text[3:]
+        elif text.startswith('(*'):
+            text = text[2:]
+        if text.endswith('*)'):
+            text = text[:-2]
+        lines = [line.rstrip() for line in text.splitlines()]
+        while lines and not lines[0].strip():
+            lines.pop(0)
+        while lines and not lines[-1].strip():
+            lines.pop()
+        if lines:
+            lines[0] = lines[0].lstrip(' ')
+        print('\n'.join(lines), file = fh)
         print(file = fh)
 
     def code(span):

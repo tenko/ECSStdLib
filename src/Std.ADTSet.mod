@@ -20,7 +20,6 @@ TYPE
     Entry = POINTER TO EntryDesc;
     EntryDesc = RECORD-
         element : Element;
-        deleted : BOOLEAN;
     END;
     Storage = POINTER TO ARRAY OF Entry;
     Set* = RECORD-
@@ -44,6 +43,7 @@ PROCEDURE DefaultDisposeElement* (VAR dst: Element);
 BEGIN END DefaultDisposeElement;
 
 PROCEDURE NewStorage(VAR storage: Storage; VAR capacity : LENGTH);
+CONST SHIFT32 = SEL(SIZE(LENGTH) = 8, -32, 0);
 VAR i : LENGTH;
     (* http://graphics.stanford.edu/~seander/bithacks.html#RoundUpPowerOf2Float *)
     PROCEDURE RoundUpPow2(x : LENGTH): LENGTH;
@@ -54,6 +54,7 @@ VAR i : LENGTH;
         x := LENGTH(WSET(x) + WSET(SYSTEM.LSH(x, -4)));
         x := LENGTH(WSET(x) + WSET(SYSTEM.LSH(x, -8)));
         x := LENGTH(WSET(x) + WSET(SYSTEM.LSH(x, -16)));
+        x := LENGTH(WSET(x) + WSET(SYSTEM.LSH(x, SHIFT32)));
         RETURN x + 1
     END RoundUpPow2;
 BEGIN
@@ -66,7 +67,7 @@ END NewStorage;
 
 (**
 Initialize set storage to given capacity.
-Capacity will be rounded up to nearest exponent of 2 size.
+Capacity will be rounded up to the next power of 2 (minimum 2).
 *)
 PROCEDURE (VAR this : Set) Init*(capacity : LENGTH);
 BEGIN
@@ -99,29 +100,27 @@ END Dispose;
 
 PROCEDURE (VAR this : Set) DeleteEntry(index : LENGTH);
 VAR
-    current : Entry;
+    removed, current : Entry;
     hole, next, home : LENGTH;
 BEGIN
-    this.storage[index].deleted := TRUE;
+    removed := this.storage[index];
     DEC(this.size);
     hole := index;
     next := LENGTH(WSET(hole + 1) * WSET(this.capacity - 1));
     LOOP
         current := this.storage[next];
         IF current = NIL THEN EXIT END;
-        IF ~current.deleted THEN
-            home := LENGTH(WSET(Hash(current.element)) * WSET(this.capacity - 1));
-            IF ((next > hole) & ((home <= hole) OR (home > next))) OR
-               ((next < hole) & ((home <= hole) & (home > next))) THEN
-                this.storage[hole] := current;
-                this.storage[next].deleted := TRUE;
-                hole := next;
-            END
+        home := LENGTH(WSET(Hash(current.element)) * WSET(this.capacity - 1));
+        IF ((next > hole) & ((home <= hole) OR (home > next))) OR
+           ((next < hole) & ((home <= hole) & (home > next))) THEN
+            this.storage[hole] := current;
+            hole := next;
         END;
         next := LENGTH(WSET(next + 1) * WSET(this.capacity - 1));
         IF next = index THEN EXIT END;
     END;
-    this.storage[hole].deleted := TRUE;
+    this.storage[hole] := NIL;
+    DISPOSE(removed);
 END DeleteEntry;
 
 PROCEDURE (VAR this : Set) DisposeEntry(index : LENGTH);
@@ -132,7 +131,7 @@ BEGIN
     this.DeleteEntry(index);
 END DisposeEntry;
 
-(** Resize set storage. Called automatically *)
+(* Resize set storage. Called automatically *)
 PROCEDURE (VAR this : Set) Resize(capacity : LENGTH): BOOLEAN;
 VAR
     storage : Storage;
@@ -168,12 +167,7 @@ BEGIN
     FOR i := 0 TO len - 1 DO
         current := storage[i];
         IF current # NIL THEN
-            IF ~current.deleted THEN
-                Add(current);
-            ELSE
-                this.dispose(current.element);
-                DISPOSE(current)
-            END
+            Add(current);
         END
     END;
     DISPOSE(storage);
@@ -182,69 +176,57 @@ END Resize;
 
 (** Return size of set *)
 PROCEDURE (VAR this- : Set) Size*(): LENGTH;
-VAR
-    i, ret : LENGTH;
-    entry : Entry;
 BEGIN
     IF this.storage = NIL THEN RETURN 0 END;
-    ret := 0;
-    FOR i := 0 TO this.capacity - 1 DO
-        entry := this.storage[i];
-        IF (entry # NIL) & ~entry.deleted THEN INC(ret) END
-    END;
-    RETURN ret
+    RETURN this.size
 END Size;
 
 (** Return TRUE if set has given element *)
 PROCEDURE (VAR this- : Set) In*(element- : Element): BOOLEAN;
 VAR
     current : Entry;
-    index, hash : LENGTH;
+    index, start, hash : LENGTH;
 BEGIN
     IF this.storage = NIL THEN RETURN FALSE END;
     hash := Hash(element);
     index := LENGTH(WSET(hash) * WSET(this.capacity - 1));
+    start := index;
     LOOP
         current := this.storage[index];
-        IF current = NIL THEN EXIT
-        ELSIF ~current.deleted THEN
-            IF Equal(current.element, element) THEN RETURN TRUE END;
-        END;
+        IF current = NIL THEN EXIT END;
+        IF Equal(current.element, element) THEN RETURN TRUE END;
         index := LENGTH(WSET(index + 1) * WSET(this.capacity - 1));
+        IF index = start THEN EXIT END;
     END;
     RETURN FALSE;
 END In;
 
 (** Add element to set *)
 PROCEDURE (VAR this : Set) Incl* (element- : Element);
-CONST SENTINEL = MIN(LENGTH);
 VAR
     current : Entry;
-    index, deleted, hash : LENGTH;
+    index, start, hash : LENGTH;
 BEGIN
     ASSERT(this.storage # NIL);
     (* Expand size if load factor is >= 0.75 *)
     IF this.size >= (this.capacity DIV 2 + this.capacity DIV 4) THEN
         IGNORE(this.Resize(this.capacity * 2))
     END;
-    deleted := SENTINEL;
     hash := Hash(element);
     index := LENGTH(WSET(hash) * WSET(this.capacity - 1));
+    start := index;
     LOOP
         current := this.storage[index];
         IF current = NIL THEN EXIT
-        ELSIF current.deleted & (deleted = SENTINEL) THEN
-            deleted := index
         ELSIF Equal(current.element, element) THEN
             RETURN
         END;
         index := LENGTH(WSET(index + 1) * WSET(this.capacity - 1));
+        IF index = start THEN RETURN END;
     END;
-    IF deleted = SENTINEL THEN NEW(this.storage[index])
-    ELSE index := deleted END;
+    NEW(this.storage[index]);
     current := this.storage[index];
     IF current = NIL THEN RETURN END;
-    current.deleted := FALSE;
     this.duplicate(current.element, element);
     INC(this.size)
 END Incl;
@@ -253,30 +235,37 @@ END Incl;
 PROCEDURE (VAR this : Set) Excl*(element- : Element);
 VAR
     current : Entry;
-    i : LENGTH;
+    i, start : LENGTH;
 BEGIN
     IF this.storage = NIL THEN RETURN END;
     i := LENGTH(WSET(Hash(element)) * WSET(this.capacity - 1));
+    start := i;
     LOOP
         current := this.storage[i];
         IF current = NIL THEN RETURN END;
-        IF ~current.deleted & Equal(current.element, element) THEN EXIT END;
+        IF Equal(current.element, element) THEN EXIT END;
         i := LENGTH(WSET(i + 1) * WSET(this.capacity - 1));
+        IF i = start THEN RETURN END;
     END;
     this.DisposeEntry(i);
-    IF this.size <= this.capacity DIV 10 THEN
+    IF (this.capacity > 2) & (this.size <= this.capacity DIV 10) THEN
         IGNORE(this.Resize(this.capacity DIV 2));
     END;
 END Excl;
 
-(** Clear set all elements without deallocation *)
+(** Remove all elements from set while keeping storage allocated *)
 PROCEDURE (VAR this : Set) Clear*();
-VAR i : LENGTH;
+VAR
+    current : Entry;
+    i : LENGTH;
 BEGIN
     IF this.storage = NIL THEN RETURN END;
     FOR i := 0 TO this.capacity - 1 DO
-        IF this.storage[i] # NIL THEN
-            this.storage[i].deleted := TRUE
+        current := this.storage[i];
+        IF current # NIL THEN
+            this.dispose(current.element);
+            DISPOSE(current);
+            this.storage[i] := NIL
         END
     END;
     this.size := 0
@@ -294,7 +283,7 @@ BEGIN
     IF this.storage = NIL THEN RETURN FALSE END;
     FOR i := 0 TO this.capacity - 1 DO
         entry := this.storage[i];
-        IF (entry # NIL) & ~entry.deleted THEN
+        IF entry # NIL THEN
             element := entry.element;
             this.DeleteEntry(i);
             RETURN TRUE
@@ -313,11 +302,12 @@ VAR
     entry : Entry;
     ret : ElementVector;
 BEGIN
-    ret.Init(this.size);
+    IF this.size > 0 THEN ret.Init(this.size)
+    ELSE ret.Init(1) END;
     IF this.storage = NIL THEN RETURN ret END;
     FOR i := 0 TO this.capacity - 1 DO
         entry := this.storage[i];
-        IF (entry # NIL) & ~entry.deleted THEN
+        IF entry # NIL THEN
             ret.Append(entry.element)
         END
     END;
@@ -333,7 +323,7 @@ END First;
 
 (**
 Advance iterator. Return `FALSE` if end is reached.
-Note: this potentially set the key a reference.
+Note: this potentially sets the element to a reference.
 *)
 PROCEDURE (VAR this : Iterator) Next*(VAR element : Element) : BOOLEAN;
 VAR entry : Entry;
@@ -343,10 +333,8 @@ BEGIN
         entry := this.storage[this.index];
         INC(this.index);
         IF entry # NIL THEN
-            IF ~entry.deleted THEN
-                element := entry.element;
-                RETURN TRUE
-            END
+            element := entry.element;
+            RETURN TRUE
         END
     END;
     RETURN FALSE
