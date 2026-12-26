@@ -52,6 +52,7 @@ VAR
 	    END
 	END MemCopy;
 BEGIN
+	IF slen < 0 THEN RETURN ERROR_INVALID_DATA END;
 	IF slen > MAX_SRC_LEN THEN RETURN ERROR_SRC_TO_LARGE END;
 	odst := dst;
 	WHILE slen > 0 DO
@@ -191,125 +192,128 @@ VAR
 		dp := dp + len;
 	END AppendLen;
 BEGIN
+	IF slen < 0 THEN RETURN ERROR_INVALID_DATA END;
+	IF slen > MAX_SRC_LEN THEN RETURN ERROR_SRC_TO_LARGE END;
 	IF dlen < MaxEncodeSize(slen) THEN RETURN ERROR_DST_TO_SMALL END;
-	NEW(hashTable, 4096);
 	dp := dst;
 	sp := src;
 	literalStart := src;
+	IF slen = 0 THEN RETURN 0 END;
 	(* The last match must start at least 12 bytes before the end of block *)
-	IF slen > 12 THEN
-		matchLimit := src + slen - 5;
-		finalLiteralsLimit := slen - 11;
-		(*
-		   hashTable maps from 4096 keys to 32-bit values.
-           Each value is an offset o, relative to src, initialized to zero.
-           Each key, when set, is a hash of 4 bytes src[o .. o+4].
-        *)
-		FOR i := 0 TO LEN(hashTable^) - 1 DO hashTable[i] := 0 END;
-		LOOP
-			(*
-				Start with 1-byte steps, accelerating when not finding any matches
-      			(e.g. when compressing binary data, not text data).
-			*)
-			step := 1;
-			stepCounter := 64;
-      		(* Start with a non-empty literal. *)
-      		spNext := sp + 1;
-      		nextHash := Hash(GetU32(spNext));
-      		(* Find a match or goto final_literals. *)
-      		match := 0;
-          	LOOP
-				sp := spNext;
-				spNext := spNext + step;
-				step := SYSTEM.LSH(stepCounter, -6);
-				INC(stepCounter);
-				IF LENGTH(spNext - src) > finalLiteralsLimit THEN
-					AppendLen(slen - LENGTH(literalStart - src));
-					DISPOSE(hashTable);
-					RETURN INTEGER(dp - dst)
-				END;
-				hentry := hashTable[LENGTH(nextHash)];
-				match := src + hentry;
-				hashTable[LENGTH(nextHash)] := U32(sp - src);
-				nextHash := Hash(GetU32(spNext));
-				IF ((sp - match) > 0FFFFH) OR (GetU32(sp) = GetU32(match)) THEN EXIT END;                        
-          	END;
-          	
-			(* Extend the match backwards. *)
-			WHILE (sp > literalStart) & (match > src) & (GetU8(sp - 1) = GetU8(match - 1)) DO
-				DEC(sp);
-				DEC(match);
-			END;
-          	(*
-				Emit half of the LZ4 token, encoding the literal length. We'll fix up
-      			the other half later.
-          	*)
-      		token := dp;
-      		AppendLen(LENGTH(sp - literalStart));
-      		
-			(*
-				At this point:
-				- sp    points to the start of the match's later   copy.
-				- match points to the start of the match's earlier copy.
-				- token points to the LZ4 token.
-
-				Calculate the match length and update the token's other half.
-			*)
-      		LOOP
-      			(* Calculate the match length and update the token's other half. *)
-				copyOff := LENGTH(sp - match);
-				Append(U8(copyOff MOD 256));
-				Append(U8(SYSTEM.LSH(copyOff, -8) MOD 256));
-				adjCopyLen := longestCommonPrefix(4 + sp, 4 + match, matchLimit);
-
-				IF adjCopyLen < 15 THEN
-					SYSTEM.PUT(token, SET8(GetU8(token)) + SET8(adjCopyLen))
-	   			ELSE
-					j := adjCopyLen - 15;
-					SYSTEM.PUT(token, SET8(GetU8(token)) + SET8(0FH));
-					WHILE j >= 255 DO
-						Append(U8(0FFH));
-						j := j - 255
-					END;
-					Append(U8(j));
-	   			END;
-   				sp := sp + 4 + adjCopyLen;
-   				
-				(* Update the literal_start and check the final_literals_limit. *)
-				literalStart := sp;
-				IF LENGTH(sp - src) >= finalLiteralsLimit THEN
-					AppendLen(slen - LENGTH(literalStart - src));
-					DISPOSE(hashTable);
-					RETURN INTEGER(dp - dst)
-				END;
-
-				(*
-					We've skipped over hashing everything within the match. Also, the
-					minimum match length is 4. Update the hash table for one of those
-					skipped positions.
-				*)
-				hashTable[LENGTH(Hash(GetU32(sp - 2)))] := U32(sp - 2 - src);
-		        
-				(*
-					Check if this match can be followed immediately by another match.
-		        	If so, continue the loop. Otherwise, break.
-				*)
-				hash := Hash(GetU32(sp));
-				oldOffset := hashTable[LENGTH(hash)];
-				newOffset := U32(sp - src);
-				hashTable[LENGTH(hash)] := newOffset;
-				match := src + oldOffset;
-				IF ((newOffset - oldOffset) > 0FFFFH) OR (GetU32(sp) # GetU32(match)) THEN
-					EXIT
-				END;
-				token := dp;
-				INC(dp);
-				SYSTEM.PUT(token, U8(00H));
-      		END;
-		END;
+	IF slen <= 12 THEN
+		AppendLen(slen);
+		RETURN INTEGER(dp - dst)
 	END;
-	DISPOSE(hashTable);
-	RETURN ERROR_INVALID_DATA
+	NEW(hashTable, 4096);
+	matchLimit := src + slen - 5;
+	finalLiteralsLimit := slen - 11;
+	(*
+	   hashTable maps from 4096 keys to 32-bit values.
+       Each value is an offset o, relative to src, initialized to zero.
+       Each key, when set, is a hash of 4 bytes src[o .. o+4].
+    *)
+	FOR i := 0 TO LEN(hashTable^) - 1 DO hashTable[i] := 0 END;
+	LOOP
+		(*
+			Start with 1-byte steps, accelerating when not finding any matches
+  			(e.g. when compressing binary data, not text data).
+		*)
+		step := 1;
+		stepCounter := 64;
+  		(* Start with a non-empty literal. *)
+  		spNext := sp + 1;
+  		nextHash := Hash(GetU32(spNext));
+  		(* Find a match or goto final_literals. *)
+  		match := 0;
+      	LOOP
+			sp := spNext;
+			spNext := spNext + step;
+			step := SYSTEM.LSH(stepCounter, -6);
+			INC(stepCounter);
+			IF LENGTH(spNext - src) > finalLiteralsLimit THEN
+				AppendLen(slen - LENGTH(literalStart - src));
+				DISPOSE(hashTable);
+				RETURN INTEGER(dp - dst)
+			END;
+			hentry := hashTable[LENGTH(nextHash)];
+			match := src + hentry;
+			hashTable[LENGTH(nextHash)] := U32(sp - src);
+			nextHash := Hash(GetU32(spNext));
+			IF ((sp - match) <= 0FFFFH) & (GetU32(sp) = GetU32(match)) THEN EXIT END;
+      	END;
+      	
+		(* Extend the match backwards. *)
+		WHILE (sp > literalStart) & (match > src) & (GetU8(sp - 1) = GetU8(match - 1)) DO
+			DEC(sp);
+			DEC(match);
+		END;
+      	(*
+			Emit half of the LZ4 token, encoding the literal length. We'll fix up
+  			the other half later.
+      	*)
+  		token := dp;
+  		AppendLen(LENGTH(sp - literalStart));
+  		
+		(*
+			At this point:
+			- sp    points to the start of the match's later   copy.
+			- match points to the start of the match's earlier copy.
+			- token points to the LZ4 token.
+
+			Calculate the match length and update the token's other half.
+		*)
+  		LOOP
+  			(* Calculate the match length and update the token's other half. *)
+			copyOff := LENGTH(sp - match);
+			Append(U8(copyOff MOD 256));
+			Append(U8(SYSTEM.LSH(copyOff, -8) MOD 256));
+			adjCopyLen := longestCommonPrefix(4 + sp, 4 + match, matchLimit);
+
+			IF adjCopyLen < 15 THEN
+				SYSTEM.PUT(token, SET8(GetU8(token)) + SET8(adjCopyLen))
+   			ELSE
+				j := adjCopyLen - 15;
+				SYSTEM.PUT(token, SET8(GetU8(token)) + SET8(0FH));
+				WHILE j >= 255 DO
+					Append(U8(0FFH));
+					j := j - 255
+				END;
+				Append(U8(j));
+   			END;
+			sp := sp + 4 + adjCopyLen;
+			
+			(* Update the literal_start and check the final_literals_limit. *)
+			literalStart := sp;
+			IF LENGTH(sp - src) >= finalLiteralsLimit THEN
+				AppendLen(slen - LENGTH(literalStart - src));
+				DISPOSE(hashTable);
+				RETURN INTEGER(dp - dst)
+			END;
+
+			(*
+				We've skipped over hashing everything within the match. Also, the
+				minimum match length is 4. Update the hash table for one of those
+				skipped positions.
+			*)
+			hashTable[LENGTH(Hash(GetU32(sp - 2)))] := U32(sp - 2 - src);
+	        
+			(*
+				Check if this match can be followed immediately by another match.
+	        	If so, continue the loop. Otherwise, break.
+			*)
+			hash := Hash(GetU32(sp));
+			oldOffset := hashTable[LENGTH(hash)];
+			newOffset := U32(sp - src);
+			hashTable[LENGTH(hash)] := newOffset;
+			match := src + oldOffset;
+			IF ((newOffset - oldOffset) > 0FFFFH) OR (GetU32(sp) # GetU32(match)) THEN
+				EXIT
+			END;
+			token := dp;
+			INC(dp);
+			SYSTEM.PUT(token, U8(00H));
+  		END;
+	END;
 END BlockEncodeRaw;
 
 END DataLZ4.
