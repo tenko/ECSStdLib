@@ -93,7 +93,7 @@ BEGIN
     i := ArrayOfChar.Length(path);
     WHILE (i > 0) & Char.IsSpace(path[i - 1]) DO DEC(i) END;
     cnt := 0;
-    WHILE (i > 0) & (path[i - 1] # '.') DO DEC(i); INC(cnt) END;
+    WHILE (i > 0) & (path[i - 1] # '.') & (path[i - 1] # SEP) DO DEC(i); INC(cnt) END;
     IF (i > 0) & (cnt > 0) & (path[i - 1] = '.') THEN
         String.Extract(dst, path, i - 1, cnt + 1);
     ELSE
@@ -112,68 +112,103 @@ Match `str` against ``pattern`` similar to the unix shell.
  *)
 PROCEDURE Match*(str-, pattern- : ARRAY OF CHAR) : BOOLEAN;
 VAR
-    pidx, sidx, patback, strback : LENGTH;
-    p, s  : CHAR;
+    pidx, sidx, slen, plen, patback, strback : LENGTH;
+    p, s : CHAR;
     pmatch : BOOLEAN;
 
-    PROCEDURE NextP(); BEGIN p := pattern[pidx]; INC(pidx) END NextP;
-    PROCEDURE PeekP() : CHAR; BEGIN RETURN pattern[pidx] END PeekP;
-    PROCEDURE NextS(); BEGIN s := str[sidx]; INC(sidx) END NextS;
     PROCEDURE Range(VAR match : BOOLEAN): BOOLEAN;
     VAR
         i : LENGTH;
-        c : CHAR;
-        neg : BOOLEAN;
+        ch, c1 : CHAR;
+        neg, found : BOOLEAN;
     BEGIN
-        IF (p # '[') OR  (PeekP() = ']') THEN RETURN FALSE END;
-        i := pidx; neg := FALSE;
-        IF PeekP() = '!' THEN neg := TRUE; NextP() END;
+        i := pidx;
+        IF (i >= plen) OR (pattern[i] = ']') THEN RETURN FALSE END;
+        neg := FALSE;
+        IF pattern[i] = '!' THEN
+            neg := TRUE;
+            INC(i);
+            IF (i >= plen) OR (pattern[i] = ']') THEN RETURN FALSE END;
+        END;
+        found := FALSE;
         LOOP
-            NextP();
-            IF ~Char.IsAlpha(p) & ~Char.IsDigit(p) THEN EXIT END;
-            IF PeekP() = '-' THEN
-                c := p;
-                NextP(); NextP();
-                IF ~Char.IsAlpha(p) & ~Char.IsDigit(p) THEN EXIT END;
-                IF neg THEN match := match OR ~((s >= c) & (s <= p))
-                ELSE match := match OR ((s >= c) & (s <= p)) END;
+            IF i >= plen THEN RETURN FALSE END;
+            ch := pattern[i];
+            INC(i);
+            IF ch = ']' THEN EXIT END;
+            IF ~Char.IsAlpha(ch) & ~Char.IsDigit(ch) THEN RETURN FALSE END;
+            IF (i < plen) & (pattern[i] = '-') THEN
+                c1 := ch;
+                INC(i);
+                IF i >= plen THEN RETURN FALSE END;
+                ch := pattern[i];
+                INC(i);
+                IF ~Char.IsAlpha(ch) & ~Char.IsDigit(ch) THEN RETURN FALSE END;
+                IF (s >= c1) & (s <= ch) THEN found := TRUE END;
             ELSE
-                IF neg THEN match := match OR ~(p = s)
-                ELSE match := match OR (p = s) END;
+                IF ch = s THEN found := TRUE END;
             END;
         END;
-        IF p # ']' THEN pidx := i END;
-        RETURN p = ']'
+        pidx := i;
+        IF (s = Char.NUL) OR (s = SEP) THEN
+            match := FALSE
+        ELSIF neg THEN
+            match := ~found
+        ELSE
+            match := found
+        END;
+        RETURN TRUE
     END Range;
 BEGIN
+    slen := ArrayOfChar.Length(str);
+    plen := ArrayOfChar.Length(pattern);
     pidx := 0; sidx := 0;
-    patback := 0; strback := 0;
+    patback := -1; strback := 0;
     LOOP
-        NextP(); NextS();
-        CASE p OF
-            '?' :   IF s = Char.NUL THEN RETURN FALSE END;
-                    IF s = SEP THEN RETURN FALSE END |
-            '*' :   IF PeekP() = Char.NUL THEN RETURN TRUE END; (* Escape tail '*' *)
-                    patback := pidx;
-                    strback := sidx - 1; |
+        IF pidx < plen THEN p := pattern[pidx] ELSE p := Char.NUL END;
+        IF sidx < slen THEN s := str[sidx] ELSE s := Char.NUL END;
+        IF p = '*' THEN
+            INC(pidx);
+            patback := pidx;
+            strback := sidx;
+        ELSIF p = '?' THEN
+            IF (s # Char.NUL) & (s # SEP) THEN
+                INC(pidx); INC(sidx)
+            ELSIF (patback >= 0) & (strback < slen) & (str[strback] # SEP) THEN
+                INC(strback);
+                sidx := strback;
+                pidx := patback
+            ELSE
+                RETURN FALSE
+            END
         ELSE
             pmatch := FALSE;
-            IF (p = '[') & Range(pmatch) THEN
-                ;
+            IF p = '[' THEN
+                INC(pidx);
+                IF Range(pmatch) THEN
+                    IF pmatch THEN INC(sidx) END
+                ELSE
+                    pmatch := (s = '[');
+                    IF pmatch THEN INC(sidx) END
+                END
+            ELSIF p = Char.NUL THEN
+                IF s = Char.NUL THEN RETURN TRUE END;
+                pmatch := FALSE
             ELSE
-                pmatch := s = p; (* normal char *)
+                pmatch := (s = p);
+                IF pmatch THEN INC(pidx); INC(sidx) END
             END;
-            IF pmatch THEN
-                IF p = Char.NUL THEN RETURN TRUE END;
-            ELSE
-                IF (s = Char.NUL) OR (patback = 0) THEN RETURN FALSE END; (* Reach end or no restart pattern *)
-                IF s = SEP THEN RETURN FALSE END;
-                pidx := patback;
-                sidx := strback;
-                INC(strback);
+            IF ~pmatch THEN
+                IF (patback >= 0) & (strback < slen) & (str[strback] # SEP) THEN
+                    INC(strback);
+                    sidx := strback;
+                    pidx := patback
+                ELSE
+                    RETURN FALSE
+                END
             END
         END
-    END;
+    END
 END Match;
 
 END OSPath.
