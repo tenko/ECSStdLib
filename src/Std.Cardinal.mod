@@ -25,12 +25,12 @@ VAR ret : HUGECARD;
 BEGIN
     ret := Random();
     (* discard lower bits if possible *)
-    IF max <= MAX(UNSIGNED32) THEN
-        ret := SYSTEM.LSH(ret, -32);
+    IF max <= MAX(UNSIGNED8) THEN
+        ret := SYSTEM.LSH(ret, -56);
     ELSIF max <= MAX(UNSIGNED16) THEN
         ret := SYSTEM.LSH(ret, -48);
-    ELSIF max <= MAX(UNSIGNED8) THEN
-        ret := SYSTEM.LSH(ret, -56);
+    ELSIF max <= MAX(UNSIGNED32) THEN
+        ret := SYSTEM.LSH(ret, -32);
     END;
     IF max < MAX(UNSIGNED64) THEN
         ret := ret MOD (max + 1);
@@ -89,12 +89,12 @@ BEGIN
     IF (flags * Const.Alt) # {} THEN
         IF bas = 2 THEN Writer.WriteChar('0'); Writer.WriteChar('b')
         ELSIF bas = 8 THEN Writer.WriteChar('0'); Writer.WriteChar('o')
-        ELSIF bas = 16  THEN
+        ELSIF bas = 16 THEN
             Writer.WriteChar('0');
-            IF (flags * Const.Upper) # {} THEN Writer.WriteChar('X'); 
+            IF (flags * Const.Upper) # {} THEN Writer.WriteChar('X');
             ELSE Writer.WriteChar('x');
             END;
-        ELSE RETURN END;
+        END;
     END;
     IF (flags * Const.Zero) # {} THEN
         WHILE left > 0 DO Writer.WriteChar('0'); DEC(left) END
@@ -131,16 +131,21 @@ VAR
     c : CHAR;
     ret : BOOLEAN;
 BEGIN
-    i := 0; j := length;
-    IF length <= 0 THEN RETURN FALSE END;
-    IF start < 0 THEN RETURN FALSE END;
+    IF (start < 0) OR (start >= LEN(str)) THEN RETURN FALSE END;
+    IF length < 0 THEN
+        length := 0;
+        WHILE (start + length < LEN(str)) & (str[start + length] # Char.NUL) DO INC(length) END;
+    END;
+    IF (length <= 0) OR (start + length > LEN(str)) THEN RETURN FALSE END;
     IF (base # 2) & (base # 8) & (base # 10) & (base # 16) THEN RETURN FALSE END;
+    i := 0; j := length;
     bas := HUGECARD(base);
     result := 0;
     ret := TRUE;
     LOOP
         IF (i >= j) OR ~ret THEN EXIT END;
-        c := Char.Upper(str[i + start]);
+        c := str[i + start];
+        c := Char.Upper(c);
         IF Char.IsDigit(c) OR Char.IsAlpha(c) THEN
             IF Char.IsDigit(c) THEN val := ORD(c) - ORD("0");
             ELSE val := 10 + ORD(c) - ORD("A")
