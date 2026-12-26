@@ -139,19 +139,30 @@ END FormatDateTime;
 
 (** Read bytes into buffer with optional start and length. *)
 PROCEDURE (VAR s : NullStream) ReadBytes*(VAR buffer : ARRAY OF BYTE; start, length : LENGTH): LENGTH;
-VAR i : LENGTH;
+VAR i, end : LENGTH;
 BEGIN
-    IF length < 0 THEN length := LEN(buffer) END;
+    IF (start < 0) OR (start >= LEN(buffer)) THEN RETURN 0 END;
+    IF length < 0 THEN end := LEN(buffer)
+    ELSE
+        end := start + length;
+        IF end > LEN(buffer) THEN end := LEN(buffer) END
+    END;
     i := start;
-    WHILE i < length DO buffer[i] := 0; INC(i) END;
+    WHILE i < end DO buffer[i] := 0; INC(i) END;
     RETURN i - start
 END ReadBytes;
 
 (** Write bytes from buffer with optional start and length. *)
 PROCEDURE (VAR s : NullStream) WriteBytes*(VAR buffer : ARRAY OF BYTE; start, length : LENGTH): LENGTH;
+VAR end : LENGTH;
 BEGIN
-    IF length < 0 THEN length := LEN(buffer) END;
-    RETURN length - start
+    IF (start < 0) OR (start >= LEN(buffer)) THEN RETURN 0 END;
+    IF length < 0 THEN end := LEN(buffer)
+    ELSE
+        end := start + length;
+        IF end > LEN(buffer) THEN end := LEN(buffer) END
+    END;
+    RETURN end - start
 END WriteBytes;
 
 (** Return `TRUE` if Stream is readable *)
@@ -200,11 +211,16 @@ END ToString;
 
 (** Read bytes into buffer with optional start and length. *)
 PROCEDURE (VAR s : MemoryStream) ReadBytes*(VAR buffer : ARRAY OF BYTE; start, length: LENGTH): LENGTH;
-VAR i : LENGTH;
+VAR i, end : LENGTH;
 BEGIN
-    IF length < 0 THEN length := LEN(buffer) END;
+    IF (start < 0) OR (start >= LEN(buffer)) THEN RETURN 0 END;
+    IF length < 0 THEN end := LEN(buffer)
+    ELSE
+        end := start + length;
+        IF end > LEN(buffer) THEN end := LEN(buffer) END
+    END;
     i := start;
-    WHILE (s.pos < s.last) & (i < length) DO
+    WHILE (s.pos < s.last) & (i < end) DO
         buffer[i] := s.storage[s.pos];
         INC(s.pos); INC(i)
     END;
@@ -263,15 +279,20 @@ END Append;
 
 (** Write bytes from buffer with optional start and length. *)
 PROCEDURE (VAR s : MemoryStream) WriteBytes*(VAR buffer : ARRAY OF BYTE; start, length : LENGTH): LENGTH;
-VAR i : LENGTH;
+VAR i, end : LENGTH;
 BEGIN
-    IF length < 0 THEN length := LEN(buffer) END;
+    IF (start < 0) OR (start >= LEN(buffer)) THEN RETURN 0 END;
+    IF length < 0 THEN end := LEN(buffer)
+    ELSE
+        end := start + length;
+        IF end > LEN(buffer) THEN end := LEN(buffer) END
+    END;
     i := start;
-    WHILE (s.pos < s.last) & (i < length) DO
+    WHILE (s.pos < s.last) & (i < end) DO
         s.storage[s.pos] := buffer[i];
         INC(s.pos); INC(i)
     END;
-    WHILE i < length DO
+    WHILE i < end DO
         s.Append(buffer[i]);
         INC(s.pos); INC(i)
     END;
@@ -293,12 +314,12 @@ BEGIN
     CASE mode OF
         Const.SeekSet  : s.pos := offset;
       | Const.SeekCur  : s.pos := s.pos + offset;
-      | Const.SeekEnd  : s.pos := s.last + offset - 1;
+      | Const.SeekEnd  : s.pos := s.last + offset;
     ELSE
         RETURN -1
     END;
     IF s.pos < 0 THEN s.pos := 0
-    ELSIF s.pos > s.last THEN s.pos := s.last - 1 END;
+    ELSIF s.pos > s.last THEN s.pos := s.last END;
     RETURN s.pos
 END Seek;
 
@@ -312,16 +333,18 @@ Truncates or extends stream to new size.
 Return new size or -1 in case of failure.
 *)
 PROCEDURE (VAR s : MemoryStream) Truncate*(size : LENGTH): LENGTH;
-VAR i, cap : LENGTH;
+VAR i : LENGTH;
 BEGIN
-    IF size <= 0 THEN size := 1 END;
-    cap := LEN(s.storage^);
-    s.Reserve(size);
-    IF (cap > 4*64) & (LEN(s.storage^) < cap)  THEN s.Shrink() END;
-    i := LEN(s.storage^) - 1;
-    WHILE i >= size DO s.storage[i] := 0; DEC(i) END;
-    IF size < s.last THEN s.last := size END;
-    IF size < s.pos THEN s.pos := size - 1 END;
+    IF size < 0 THEN size := 0 END;
+    IF size > 0 THEN
+        s.Reserve(size);
+    END;
+    IF size > s.last THEN
+        FOR i := s.last TO size - 1 DO s.storage[i] := 0 END;
+    END;
+    s.last := size;
+    IF s.pos > size THEN s.pos := size END;
+    IF LEN(s.storage^) > 4*64 THEN s.Shrink() END;
     RETURN size
 END Truncate;
 
