@@ -162,8 +162,9 @@ BEGIN
     IF this.size = 1 THEN
         this.first := NIL;
         this.last := NIL;
-    ELSE;
+    ELSE
         this.first := node.next;
+        this.first.prev := NIL;
     END;
     DISPOSE(node);
     DEC(this.size);
