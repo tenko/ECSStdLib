@@ -79,7 +79,9 @@ BEGIN
         RETURN FALSE
     END;
     ret := this.entries.Get(ikey, val);
-    String.Duplicate(value, val);
+    IF ret THEN
+        String.Duplicate(value, val);
+    END;
     String.Dispose(ikey);
     RETURN ret
 END Get;
@@ -92,15 +94,15 @@ PROCEDURE (VAR this : Parser) Set*(section-, key-, value- : ARRAY OF CHAR) : BOO
 VAR
     tmp, ikey : String.STRING;
 BEGIN
-    String.Assign(ikey, section);
-    Str.LowerCase(ikey^);
-    (* add section if missing *)
-    IF ~this.sections.In(ikey) THEN
-        this.sections.Incl(ikey);
-    END;
     IF ~TryMakeKey(ikey, section, key) THEN
         String.Dispose(ikey);
         RETURN FALSE
+    END;
+    String.Assign(tmp, section);
+    Str.LowerCase(tmp^);
+    (* add section if missing *)
+    IF ~this.sections.In(tmp) THEN
+        this.sections.Incl(tmp);
     END;
     (* update or set value *)
     this.entries.Set(ikey, String.S(tmp, value));
@@ -156,7 +158,7 @@ VAR
     key, value, section : String.STRING;
     sections : VectorOfSections;
     it : DictStrStr.Iterator;
-    i : LENGTH;
+    i, j : LENGTH;
     first : BOOLEAN;
 BEGIN
     IF fh.Closed() OR ~fh.Writeable() THEN RETURN FALSE END;
@@ -173,8 +175,12 @@ BEGIN
                     fh.WriteChar("["); fh.WriteString(section^); fh.WriteChar("]"); fh.WriteNL;
                     first := TRUE;
                 END;
-                Str.Delete(key^, 0, Str.Length(section^) + 1);
-                fh.WriteString(key^); fh.WriteString(" = ");
+                j := Str.Length(section^) + 1;
+                WHILE key^[j] # 00X DO
+                    fh.WriteChar(key^[j]);
+                    INC(j);
+                END;
+                fh.WriteString(" = ");
                 fh.WriteString(value^); fh.WriteNL;
             END;
         END;
@@ -225,6 +231,7 @@ BEGIN
             Next; Skip();
             IF ch # 00X THEN Dispose; RETURN j END;
             IF Str.Length(section^) = 0 THEN Dispose; RETURN j END;
+            IF Str.IndexChar("=", section^, 0) # -1 THEN Dispose; RETURN j END;
             IF this.sections.In(section) THEN Dispose; RETURN j END;
             this.sections.Incl(section);
             INC(slen)
