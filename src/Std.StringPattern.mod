@@ -98,7 +98,7 @@ VAR
     i : INTEGER;
 BEGIN
     i := ORD(l) - ORD('1');
-    IF (i < 0) OR (i > this.level) OR (this.capture[i].len = CAP_UNFINISHED) THEN
+    IF (i < 0) OR (i >= this.level) OR (this.capture[i].len < 0) THEN
         MatchError(this, ERROR_INVALID_CAPTURE_IDX);
         RETURN -1
     END;
@@ -236,13 +236,13 @@ BEGIN
     END;
     LOOP
         INC(pidx);
-        IF pidx > ec THEN EXIT END;
+        IF pidx >= ec THEN EXIT END;
         IF pat[pidx] = '%' THEN
             INC(pidx);
             IF MatchClass(c, pat[pidx]) THEN
                 RETURN sig;
             END;
-        ELSIF (pat[pidx + 1] = '-') & (pidx + 2 <= ec) THEN
+        ELSIF (pat[pidx + 1] = '-') & (pidx + 2 < ec) THEN
             INC(pidx, 2);
             IF (pat[pidx - 2] <= c) & (c <= pat[pidx]) THEN
                 RETURN sig
@@ -349,7 +349,7 @@ BEGIN
                 RETURN -1
             END;
         END;
-        RETURN sidx + len - 1;
+        RETURN sidx + len;
     END;
     RETURN -1;
 END MatchCapture;
@@ -502,6 +502,7 @@ BEGIN
 		(* do a plain search *)
 		sidx := ArrayOfChar.Index(pat, src, sidx);
 		IF sidx >= 0 THEN
+            this.sinit := sidx;
             this.slen := this.pend + 1;
 		END;
 		RETURN sidx
@@ -522,7 +523,7 @@ BEGIN
                     RETURN this.error
                 END;
             END;
-			RETURN res
+			RETURN sidx
         END;
         IF (sidx > this.send) OR anchor THEN EXIT END;
         INC(sidx);
@@ -594,7 +595,7 @@ BEGIN
             start := this.sinit;
             len := this.slen;
             ret := TRUE;
-        ELSIF (index <= this.level) & (this.capture[index - 1].len # CAP_UNFINISHED) THEN
+        ELSIF (index > 0) & (index <= this.level) & (this.capture[index - 1].len # CAP_UNFINISHED) THEN
             start := this.capture[index - 1].start;
             len := this.capture[index - 1].len;
             ret := TRUE;
