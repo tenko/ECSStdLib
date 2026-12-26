@@ -22,7 +22,7 @@ OS support is covered for the **Windows** and **Linux** platforms.
 In addition for embedded platform basic support is added for the [ARMv7M](https://github.com/tenko/ECSStdLib/blob/main/src/armv7mrun.asm) platform using  
 the semihost interface to the host computer.
 
-The library is tested with about 750 unit tests.  
+The library is tested with about 7600 unit tests.  
 These tests also can be inspected for basic usage where the documentation is not clear.  
 
 The **[ECS Oberon](https://ecs.openbrace.org/manual/manualch7.html)** compiler is implemented according to the original
