@@ -144,20 +144,20 @@ END IndexChar;
 Index of `pattern` in `str`. -1 indicating pattern not found.
 *)
 PROCEDURE Index* (pattern-, str-: ARRAY OF CHAR; start : LENGTH): LENGTH;
-VAR i, j, lp: LENGTH;
+VAR i, j, lp, n: LENGTH;
 BEGIN
     lp := Length(pattern);
     IF lp = 0 THEN RETURN 0 END;
+    n := Length(str);
+    IF (start < 0) OR (start >= n) OR (lp > n - start) THEN RETURN -1 END;
     i := start;
-    IF lp <= LEN(str) - start THEN
-        WHILE (i <= (LEN(str) - lp)) & (str[i] # Char.NUL) DO
-            j := 0;
-            WHILE (j < lp) & (pattern[j] = str[i + j]) DO
-                INC(j);
-                IF j = lp THEN RETURN i END;
-            END;
-            INC(i);
+    WHILE i <= n - lp DO
+        j := 0;
+        WHILE (j < lp) & (pattern[j] = str[i + j]) DO
+            INC(j);
+            IF j = lp THEN RETURN i END;
         END;
+        INC(i);
     END;
     RETURN -1;
 END Index;
@@ -319,15 +319,13 @@ VAR
     ch : CHAR;
 BEGIN
     i := 0;
-    ch := dst[i];
-    WHILE (i < LEN(dst)) & (ch # Char.NUL) DO
+    WHILE (i < LEN(dst)) & (dst[i] # Char.NUL) DO
+        ch := dst[i];
         IF ~Char.IsControl(ch) THEN
             dst[i] := Char.Upper(ch);
-            ch := Char.NUL
-        ELSE
-            INC(i);
-            ch := dst[i]
-        END
+            RETURN
+        END;
+        INC(i)
     END
 END Capitalize;
 

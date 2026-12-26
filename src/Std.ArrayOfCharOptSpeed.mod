@@ -284,17 +284,17 @@ VAR
     VAR i : LENGTH;
     BEGIN
         i := 0;
-        WHILE (pattern[i] = pattern[i + j]) & (len > 0) DO
+        WHILE (len > 0) & (pattern[i] = pattern[i + j]) DO
             INC(i); DEC(len)
         END;
-        RETURN len = 1
+        RETURN len = 0
     END Cmp;
 
 BEGIN
     m := Length(pattern);
     IF m = 0 THEN RETURN 0 END;
     n := Length(str);
-    IF (n = 0) OR (start >= n) THEN RETURN -1 END;
+    IF (n = 0) OR (start < 0) OR (start >= n) THEN RETURN -1 END;
     IF m > n - start THEN RETURN -1 END;
     IF m = 1 THEN RETURN IndexChar(pattern[0], str, start) END;
     (* TODO : Special case with pattern length 2, 3 & 4 *)
@@ -308,7 +308,7 @@ BEGIN
     (* Searching *)
     IF Cmp(per, ell + 1) THEN
         j := 0; memory := -1;
-        WHILE (j <= n - m) DO
+        WHILE (j <= n - start - m) DO
             IF ell > memory THEN i := ell + 1
             ELSE i := memory + 1 END;
             WHILE (i < m) & (pattern[i] = str[start + i + j]) DO INC(i) END;
@@ -327,7 +327,7 @@ BEGIN
         IF ell + 1 > m - ell - 1 THEN per := ell + 2
         ELSE per := m - ell END;
         j := 0;
-        WHILE j <= n - m DO
+        WHILE j <= n - start - m DO
             i := ell + 1;
             WHILE (i < m) & (pattern[i] = str[start + i + j]) DO INC(i) END;
             IF i >= m THEN
@@ -500,15 +500,13 @@ VAR
     ch : CHAR;
 BEGIN
     i := 0;
-    ch := dst[i];
-    WHILE (i < LEN(dst)) & (ch # Char.NUL) DO
+    WHILE (i < LEN(dst)) & (dst[i] # Char.NUL) DO
+        ch := dst[i];
         IF ~Char.IsControl(ch) THEN
             dst[i] := Char.Upper(ch);
-            ch := Char.NUL
-        ELSE
-            INC(i);
-            ch := dst[i]
-        END
+            RETURN
+        END;
+        INC(i)
     END
 END Capitalize;
 
