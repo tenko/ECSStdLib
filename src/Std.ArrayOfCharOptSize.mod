@@ -288,18 +288,28 @@ END Trim;
 PROCEDURE LowerCase* (VAR dst: ARRAY OF CHAR);
 VAR
     i : LENGTH;
+    ch : CHAR;
 BEGIN
     i := 0;
-    WHILE (i < LEN(dst)) & (dst[i] # 00X) DO dst[i] := Char.Lower(dst[i]); INC(i) END;
+    WHILE (i < LEN(dst)) & (dst[i] # 00X) DO
+        ch := dst[i];
+        dst[i] := Char.Lower(ch);
+        INC(i)
+    END;
 END LowerCase;
 
 (** Transform string inplace to upper case (Only takes into account the ASCII characters).*)
 PROCEDURE UpperCase* (VAR dst: ARRAY OF CHAR);
 VAR
     i : LENGTH;
+    ch : CHAR;
 BEGIN
     i := 0;
-    WHILE (i < LEN(dst)) & (dst[i] # 00X) DO dst[i] := Char.Upper(dst[i]); INC(i) END;
+    WHILE (i < LEN(dst)) & (dst[i] # 00X) DO
+        ch := dst[i];
+        dst[i] := Char.Upper(ch);
+        INC(i)
+    END;
 END UpperCase;
 
 (** Capitalize string inplace. (Only takes into account the ASCII characters). *)

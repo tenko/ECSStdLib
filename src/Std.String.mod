@@ -29,7 +29,7 @@ BEGIN
     ELSIF LEN(dst^) < capacity + 1 THEN
         NEW(tmp, capacity + 1);
         IF Copy THEN ArrayOfChar.Assign(tmp^, dst^)
-        ELSE tmp^[capacity] := Char.NUL END;
+        ELSE tmp^[0] := Char.NUL; tmp^[capacity] := Char.NUL END;
         DISPOSE(dst);
         dst := tmp;
     END;
@@ -163,7 +163,7 @@ END S;
 PROCEDURE Duplicate* (VAR dst: STRING; src-: STRING);
 BEGIN
     IF src # NIL THEN Assign(dst, src^)
-    ELSE dst := NIL END;
+    ELSIF dst # NIL THEN DISPOSE(dst); dst := NIL END;
 END Duplicate;
 
 (** Dispose string *)
