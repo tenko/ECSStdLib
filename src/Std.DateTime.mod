@@ -119,24 +119,37 @@ BEGIN
     RETURN datetime;
 END EncodeDateTime;
 
+(* Floor division of DATETIME milliseconds to days, handling exact negative multiples *)
+PROCEDURE DivDays (datetime : DATETIME): HUGEINT;
+VAR days : HUGEINT;
+BEGIN
+    days := datetime DIV 86400000;
+    IF (datetime < 0) & (datetime MOD 86400000 = 86400000) THEN
+        INC(days);
+    END;
+    RETURN days;
+END DivDays;
+
 (** Decode `DATETIME` to Year, Month & Day *)
 PROCEDURE DecodeDate* (datetime: DATETIME; VAR year, month, day: INTEGER);
-BEGIN InverseRataDie(datetime DIV 86400000, year, month, day);
+BEGIN InverseRataDie(DivDays(datetime), year, month, day);
 END DecodeDate;
 
 (** Decode `DATETIME` to  Hour, Min, Sec & MSec *)
 PROCEDURE DecodeTime* (datetime: DATETIME; VAR hour, min, sec, msec: INTEGER);
+VAR t : HUGEINT;
 BEGIN
-    hour := INTEGER((datetime DIV 3600000) MOD 24);
-    min := INTEGER((datetime DIV 60000) MOD 60);
-    sec := INTEGER((datetime DIV 1000) MOD 60);
-    msec := INTEGER(datetime MOD 1000);
+    t := datetime - DivDays(datetime) * 86400000;
+    hour := INTEGER((t DIV 3600000) MOD 24);
+    min := INTEGER((t DIV 60000) MOD 60);
+    sec := INTEGER((t DIV 1000) MOD 60);
+    msec := INTEGER(t MOD 1000);
 END DecodeTime;
 
 (** Decode `DATETIME` to Year, Month, Day, Hour, Min, Sec & MSec *)
 PROCEDURE DecodeDateTime* (datetime: DATETIME; VAR year, month, day, hour, min, sec, msec: INTEGER);
 BEGIN
-    InverseRataDie(datetime DIV 86400000, year, month, day);
+    InverseRataDie(DivDays(datetime), year, month, day);
     DecodeTime(datetime, hour, min, sec, msec);
 END DecodeDateTime;
 
@@ -207,7 +220,7 @@ BEGIN
         Year : 
             datetime := IncYear(datetime, INTEGER(value));
       | Quarter :
-            datetime := IncMonth(datetime, INTEGER(4*value));
+            datetime := IncMonth(datetime, INTEGER(3*value));
       | Month :
             datetime := IncMonth(datetime, INTEGER(value));
       | Week :
@@ -232,7 +245,7 @@ BEGIN
         Year : 
             datetime := DecYear(datetime, INTEGER(value));
       | Quarter :
-            datetime := DecMonth(datetime, INTEGER(4*value));
+            datetime := DecMonth(datetime, INTEGER(3*value));
       | Month :
             datetime := DecMonth(datetime, INTEGER(value));
       | Week :
@@ -350,12 +363,10 @@ BEGIN
             DecodeDate(datetime, year, month, day);
             ret := EncodeDate(year, month, 1);
       | Week :
-            ret := datetime;
-            day := 1 - Extract(datetime, Weekday);
-            IF day < 0 THEN
-                Dec(ret, Day, ABS(day));
-            ELSE
-                Inc(ret, Day, day);
+            ret := DateTimeToDate(datetime);
+            day := (Extract(ret, Weekday) + 6) MOD 7;
+            IF day > 0 THEN
+                Dec(ret, Day, day);
             END;
       | Day :
             DecodeDate(datetime, year, month, day);
@@ -372,30 +383,44 @@ END Trunc;
 
 (** Compute difference between two dates. Extract year, month, day to get difference *)
 PROCEDURE Diff* (dtstart, dtend: DATETIME; addEndDay: BOOLEAN): DATETIME;
-VAR ret : DATETIME;
+VAR
+    ret, timePart : DATETIME;
+    year, month, day, maxDay : INTEGER;
 BEGIN
     IF dtend < dtstart THEN ret := dtstart - dtend
     ELSE ret := dtend - dtstart END;
-    Dec(ret, Year, 1);
-    Dec(ret, Month, 1);
-    Inc(ret, Day, 1 + INTEGER(addEndDay));
+    timePart := ret MOD 86400000;
+    InverseRataDie(ret DIV 86400000, year, month, day);
+    DEC(year);
+    DEC(month);
+    IF month < 1 THEN
+        INC(month, 12);
+        DEC(year);
+    END;
+    maxDay := MonthDays[INTEGER(IsLeapYear(year)), month - 1];
+    IF day > maxDay THEN day := maxDay END;
+    ret := 86400000 * (RataDie(year, month, day) + 1 + INTEGER(addEndDay)) + timePart;
     RETURN ret;
 END Diff;
 
 (** Calculate `DATETIME` span between Start and End according to Type *)
 PROCEDURE Span* (dtstart, dtend: DATETIME; typ: INTEGER): INTEGER;
 VAR
-    tmp : DATETIME;
-    ret : INTEGER;
+    sy, sm, sd, ey, em, ed, months, ret : INTEGER;
 BEGIN
-    tmp := Diff(dtstart, dtend, FALSE);
+    IF dtend <= dtstart THEN RETURN 0 END;
     CASE typ OF
-        Year : 
-            ret := Extract(tmp, Year);
-      | Quarter :
-            ret := 4*Extract(tmp, Year) + Extract(dtend - dtstart, Quarter) - 1; (* Quarter starts with 1 *)
-      | Month :
-            ret := 12*Extract(tmp, Year) + Extract(dtend - dtstart, Month) - 1; (* Month starts with 1 *)
+        Year, Quarter, Month :
+            DecodeDate(dtstart, sy, sm, sd);
+            DecodeDate(dtend, ey, em, ed);
+            months := (ey - sy) * 12 + (em - sm);
+            IF (ed < sd) OR ((ed = sd) & ((dtend MOD 86400000) < (dtstart MOD 86400000))) THEN
+                DEC(months);
+            END;
+            IF months < 0 THEN months := 0 END;
+            IF typ = Year THEN ret := months DIV 12
+            ELSIF typ = Quarter THEN ret := months DIV 3
+            ELSE ret := months END;
       | Day :
             ret := INTEGER(dtend DIV 86400000 - dtstart DIV 86400000);
       | Hour :
@@ -459,7 +484,7 @@ BEGIN
         | 4 : String.Assign(ret, "Thursday");
         | 5 : String.Assign(ret, "Friday");
         | 6 : String.Assign(ret, "Saturday");
-        | 7 : String.Assign(ret, "Sunday");
+        | 0, 7 : String.Assign(ret, "Sunday");
     END
 END DayName;
 
@@ -473,7 +498,7 @@ BEGIN
         | 4 : String.Assign(ret, "Thu");
         | 5 : String.Assign(ret, "Fri");
         | 6 : String.Assign(ret, "Sat");
-        | 7 : String.Assign(ret, "Sun");
+        | 0, 7 : String.Assign(ret, "Sun");
     END
 END DayAbbr;
 
@@ -591,7 +616,11 @@ BEGIN
                         Writer.WriteChar('%');
                         Next();
                 ELSE
-                    Writer.WriteChar('%'); Writer.WriteChar(ch);
+                    Writer.WriteChar('%');
+                    IF Peek() # 00X THEN
+                        Next();
+                        Writer.WriteChar(ch);
+                    END;
                 END;
         ELSIF ch = 00X THEN EXIT
         ELSE Writer.WriteChar(ch)
@@ -646,7 +675,7 @@ VAR
         IF val # -1 THEN RETURN FALSE END;
         IF width = -1 THEN
             width := 0;
-            WHILE Char.IsDigit(src[i + width]) DO INC(width) END
+            WHILE (i + width < LEN(src)) & Char.IsDigit(src[i + width]) DO INC(width) END
         END;
         IF ~Integer.FromSubString(v, src, i, width) THEN RETURN FALSE END;
         val := INTEGER(v); INC(i, width);
@@ -683,17 +712,18 @@ BEGIN
                         IF ~Parse(msec, -1) THEN RETURN END;
                         Next(); |
                 '%' :   (* Escaped '%' *)
-                        IF ch # '%' THEN RETURN END;
+                        IF (i >= LEN(src)) OR (src[i] # '%') THEN RETURN END;
+                        INC(i);
                         Next(); |
                 't' :   (* White space *)
-                        IF ~IsSpace(src[i]) THEN RETURN END;
-                        WHILE IsSpace(src[i]) DO INC(i) END;
+                        IF (i >= LEN(src)) OR ~IsSpace(src[i]) THEN RETURN END;
+                        WHILE (i < LEN(src)) & IsSpace(src[i]) DO INC(i) END;
                         Next(); |
             ELSE RETURN
             END;
         ELSIF ch = Char.NUL THEN EXIT
         ELSE
-            IF ch # src[i] THEN RETURN END;
+            IF (i >= LEN(src)) OR (ch # src[i]) THEN RETURN END;
             INC(i)
         END
     END;
