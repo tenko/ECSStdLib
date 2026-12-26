@@ -83,9 +83,13 @@ VAR
     c, sign : CHAR;
     ret : BOOLEAN;
 BEGIN
+    IF (start < 0) OR (start >= LEN(str)) THEN RETURN FALSE END;
+    IF length < 0 THEN
+        length := 0;
+        WHILE (start + length < LEN(str)) & (str[start + length] # Char.NUL) DO INC(length) END;
+    END;
+    IF (length <= 0) OR (start + length > LEN(str)) THEN RETURN FALSE END;
     i := 0; j := length;
-    IF length <= 0 THEN RETURN FALSE END;
-    IF start < 0 THEN RETURN FALSE END;
     res := 0;
     max := HUGECARD(MAX(HUGEINT)) + 1;
     sign := 00X;
